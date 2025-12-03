@@ -1,0 +1,13 @@
+*.log
+.DS_Store
+node_modules/
+.env.local
+dist/
+.next/
+coverage/
+.turbo/
+
+## Hide Project Documentation
+working-documentation/
+
+
