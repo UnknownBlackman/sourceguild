@@ -1,5 +1,5 @@
 import { writeContract, waitForTransactionReceipt, readContract, getAccount } from '@wagmi/core';
-import { encodeAbiParameters, keccak256, parseUnits, type Address, type Hex } from 'viem';
+import { encodeAbiParameters, encodeFunctionData, formatUnits, keccak256, parseUnits, type Address, type Hex } from 'viem';
 
 // Defaults are the Base Sepolia deployment; override per environment in .env.
 export const BOUNTY_ESCROW_ADDRESS = (import.meta.env.VITE_ESCROW_CONTRACT ||
@@ -115,6 +115,31 @@ export const BOUNTY_ESCROW_ABI = [
         ],
       },
     ],
+  },
+  {
+    name: 'openDispute',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [],
+  },
+  {
+    name: 'resolveDispute',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'id', type: 'bytes32' },
+      { name: 'contributor', type: 'address' },
+      { name: 'contributorAmount', type: 'uint256' },
+    ],
+    outputs: [],
+  },
+  {
+    name: 'owner',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'address' }],
   },
   {
     name: 'DISPUTE_WINDOW',
@@ -246,5 +271,74 @@ export async function extendBountyOnChain(config: any, bountyId: string, additio
     abi: BOUNTY_ESCROW_ABI,
     functionName: 'extend',
     args: [connectedEscrowId(config, bountyId), BigInt(additionalDays * 24 * 60 * 60)],
+  });
+}
+
+// ───────────────────────── arbiter (escrow owner) ─────────────────────────
+
+export interface EscrowState {
+  token: Address;
+  feeBps: number;
+  status: EscrowStatus;
+  company: Address;
+  expiresAt: bigint;
+  contributor: Address;
+  disputedAt: bigint;
+  amount: bigint;
+}
+
+export async function readEscrow(config: any, id: Hex): Promise<EscrowState> {
+  const e = await readContract(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'getEscrow',
+    args: [id],
+  });
+  return { ...e, status: e.status as EscrowStatus };
+}
+
+export async function readEscrowOwner(config: any): Promise<Address> {
+  return readContract(config, { address: BOUNTY_ESCROW_ADDRESS, abi: BOUNTY_ESCROW_ABI, functionName: 'owner' });
+}
+
+export function formatTokenUnits(units: bigint): string {
+  return formatUnits(units, TOKEN_DECIMALS);
+}
+
+/** Same split as BountyEscrow._split. */
+export function splitFee(amount: bigint, feeBps: number) {
+  const fee = (amount * BigInt(feeBps)) / 10_000n;
+  return { payout: amount - fee, fee };
+}
+
+/** Calldata for a multisig (e.g. Safe Transaction Builder): to = BOUNTY_ESCROW_ADDRESS, value = 0. */
+export function openDisputeCalldata(id: Hex): Hex {
+  return encodeFunctionData({ abi: BOUNTY_ESCROW_ABI, functionName: 'openDispute', args: [id] });
+}
+
+export function resolveDisputeCalldata(id: Hex, contributor: Address, contributorAmount: bigint): Hex {
+  return encodeFunctionData({
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'resolveDispute',
+    args: [id, contributor, contributorAmount],
+  });
+}
+
+/** Direct send, for when the connected wallet is itself the owner (e.g. on testnet). */
+export async function openDisputeOnChain(config: any, id: Hex): Promise<Hex> {
+  return send(config, { address: BOUNTY_ESCROW_ADDRESS, abi: BOUNTY_ESCROW_ABI, functionName: 'openDispute', args: [id] });
+}
+
+export async function resolveDisputeOnChain(
+  config: any,
+  id: Hex,
+  contributor: Address,
+  contributorAmount: bigint,
+): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'resolveDispute',
+    args: [id, contributor, contributorAmount],
   });
 }

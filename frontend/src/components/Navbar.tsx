@@ -15,7 +15,7 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => {
-  const { isConnected, isAuthenticated } = useWallet();
+  const { isConnected, isAuthenticated, user } = useWallet();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = React.useState(false);
 
@@ -36,11 +36,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
     if (entityType === 'BOUNTY') onChangeView('dashboard');
   };
 
+  const role = user.user?.role;
   const navLinks: { id: ViewState; label: string }[] = [
     { id: 'landing', label: 'Home' },
     { id: 'marketplace', label: 'Explore' },
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'faq', label: 'FAQ' },
+    ...(role === 'ADMIN' || role === 'MODERATOR' ? [{ id: 'admin' as ViewState, label: 'Disputes' }] : []),
   ];
 
   return (
