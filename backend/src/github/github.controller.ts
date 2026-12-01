@@ -1,0 +1,90 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Post,
+  RawBodyRequest,
+  Req,
+  Request,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request as ExpressRequest } from 'express';
+import { PrismaService } from '../prisma/prisma.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { GitHubService } from './github.service';
+import { GitHubWebhookService } from './github-webhook.service';
+import { LinkGitHubDto } from './dto/link-github.dto';
+
+@ApiTags('github')
+@Controller('github')
+export class GitHubController {
+  constructor(
+    private prisma: PrismaService,
+    private github: GitHubService,
+    private webhooks: GitHubWebhookService,
+  ) {}
+
+  @Post('webhook')
+  @HttpCode(200)
+  @ApiExcludeEndpoint()
+  async webhook(
+    @Req() req: RawBodyRequest<ExpressRequest>,
+    @Headers('x-github-event') event: string,
+    @Headers('x-hub-signature-256') signature: string,
+  ) {
+    if (!this.github.verifyWebhookSignature(req.rawBody, signature)) {
+      throw new UnauthorizedException('Invalid signature');
+    }
+    return { result: await this.webhooks.handle(event, req.body) };
+  }
+
+  @Post('link')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Link your GitHub account (OAuth code from the GitHub redirect)' })
+  async link(@Body() dto: LinkGitHubDto, @Request() req: any) {
+    const { id, login } = await this.github.identifyUser(dto.code);
+    const owner = await this.prisma.user.findUnique({ where: { githubId: id }, select: { id: true } });
+    if (owner && owner.id !== req.user.sub) {
+      throw new ConflictException('That GitHub account is linked to another wallet');
+    }
+    return this.prisma.user.update({
+      where: { id: req.user.sub },
+      data: { githubId: id, githubLogin: login },
+      select: { id: true, githubId: true, githubLogin: true },
+    });
+  }
+
+  @Delete('link')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Unlink your GitHub account' })
+  async unlink(@Request() req: any) {
+    const pending = await this.prisma.submission.count({
+      where: { userId: req.user.sub, mergedAt: { not: null }, status: { in: ['PENDING', 'REJECTED'] } },
+    });
+    if (pending) throw new BadRequestException('You have merged submissions awaiting payout');
+    return this.prisma.user.update({
+      where: { id: req.user.sub },
+      data: { githubId: null, githubLogin: null },
+      select: { id: true, githubId: true, githubLogin: true },
+    });
+  }
+
+  @Get('repositories')
+  @ApiOperation({ summary: 'Repositories with the SourceGuild GitHub App installed' })
+  repositories() {
+    return this.prisma.repository.findMany({
+      where: { installationId: { not: null }, isActive: true },
+      select: { id: true, fullName: true, url: true, language: true, organization: { select: { name: true, logo: true } } },
+      orderBy: { fullName: 'asc' },
+    });
+  }
+}

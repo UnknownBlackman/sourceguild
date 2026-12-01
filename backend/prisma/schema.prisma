@@ -24,6 +24,8 @@ model Nonce {
 model User {
   id            String   @id @default(uuid())
   walletAddress String   @unique
+  githubId      Int?     @unique // linked via GitHub OAuth; proves PR authorship
+  githubLogin   String?
   name          String?
   email         String?  @unique
   bio           String?
@@ -94,6 +96,7 @@ model Repository {
   id             String   @id @default(uuid())
   organizationId String
   githubId       Int      @unique
+  installationId Int? // GitHub App installation that delivers this repo's webhooks
   name           String
   fullName       String
   description    String?
@@ -134,6 +137,7 @@ model Bounty {
   escrowTxHash   String?
   escrowId       String?      @unique // bytes32 id in BountyEscrow, set once funding is verified on-chain
   disputedAt     DateTime? // set while an on-chain dispute is open
+  autoRelease    Boolean      @default(false) // escrow lets the release agent pay on PR merge (mirrors chain)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -177,6 +181,9 @@ model Submission {
   description     String
   status          SubmissionStatus @default(PENDING)
   rejectionReason String?
+  mergedAt        DateTime? // PR merged by a maintainer (verified via GitHub webhook)
+  mergeCommitSha  String?
+  releaseAt       DateTime? // auto-release queued on-chain; executable from this time
   reviewedAt      DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -271,6 +278,9 @@ enum NotificationType {
   BOUNTY_REFUNDED
   DISPUTE_REQUESTED
   DISPUTE_UPDATED
+  PR_MERGED
+  PAYOUT_QUEUED
+  PAYOUT_CANCELLED
 }
 
 // ============ DISPUTES ============

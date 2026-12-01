@@ -46,6 +46,7 @@ interface AdminDispute {
     status: string;
     rejectionReason?: string | null;
     walletAddress: string;
+    mergedAt?: string | null;
   };
   openedBy: { id: string; name?: string | null; walletAddress: string };
 }
@@ -303,6 +304,11 @@ const DisputeCard: React.FC<{ dispute: AdminDispute; isOwnerWallet: boolean; onC
               <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
               <span className="truncate">{dispute.submission.prUrl}</span>
             </a>
+          )}
+          {dispute.submission.mergedAt && (
+            <p className="t-meta mb-1" style={{ color: '#10b981' }}>
+              ✓ PR merged into the default branch {new Date(dispute.submission.mergedAt).toLocaleString()}
+            </p>
           )}
           <p className="whitespace-pre-wrap">{dispute.submission.description}</p>
           {dispute.submission.rejectionReason && (

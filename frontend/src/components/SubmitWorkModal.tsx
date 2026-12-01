@@ -5,6 +5,7 @@ import { Button } from './UIComponents';
 import api from '../services/api';
 import { useWallet } from '../contexts/WalletContext';
 import { Submission } from '../types';
+import { startGitHubLink } from '../services/github';
 
 const MotionDiv = motion.div as any;
 
@@ -14,6 +15,8 @@ interface SubmitWorkModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  /** Set when the bounty's repo has the GitHub App installed: PRs must come from it and from your linked account. */
+  githubRepo?: string;
 }
 
 const fieldCls =
@@ -28,7 +31,7 @@ const FieldLabel: React.FC<{ icon?: React.ReactNode; children: React.ReactNode }
 );
 
 export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
-  bountyId, bountyTitle, isOpen, onClose, onSuccess,
+  bountyId, bountyTitle, isOpen, onClose, onSuccess, githubRepo,
 }) => {
   const { isAuthenticated, authenticate, user } = useWallet();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -209,6 +212,17 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
                   </div>
                 )}
 
+                {githubRepo && !user.user?.githubLogin && (
+                  <div className="mb-5 p-3 rounded-xl flex items-start gap-3 flex-wrap"
+                    style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.2)' }}>
+                    <span className="t-body-sm flex-1">
+                      This bounty pays automatically when your PR to {githubRepo} is merged. Link your GitHub account
+                      first so the merge can be verified as yours.
+                    </span>
+                    <Button size="sm" type="button" onClick={() => startGitHubLink()}>Connect GitHub</Button>
+                  </div>
+                )}
+
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <div>
                     <FieldLabel icon={<ExternalLink className="w-3.5 h-3.5" />}>
@@ -216,7 +230,7 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
                     </FieldLabel>
                     <input type="url" name="prUrl" required
                       value={formData.prUrl} onChange={handleChange}
-                      placeholder="https://github.com/org/repo/pull/123"
+                      placeholder={`https://github.com/${githubRepo ?? 'org/repo'}/pull/123`}
                       className={fieldCls} disabled={isSubmitting} />
                   </div>
 

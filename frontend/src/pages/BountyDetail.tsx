@@ -195,6 +195,7 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
                 bountyId={bounty.id}
                 isFunded={hasLockedFunds}
                 bountyStatus={bounty.status}
+                escrowId={bounty.escrowId}
                 expiresAt={bounty.expiresAt}
                 currentUserId={user.user?.id}
                 submissions={submissions}
@@ -280,6 +281,7 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
       </div>
 
       <SubmitWorkModal bountyId={bounty.id} bountyTitle={bounty.title}
+        githubRepo={(bounty.repository as any)?.installationId ? bounty.repository?.fullName : undefined}
         isOpen={showSubmitModal} onClose={() => setShowSubmitModal(false)} onSuccess={fetchSubmissions} />
     </div>
   );

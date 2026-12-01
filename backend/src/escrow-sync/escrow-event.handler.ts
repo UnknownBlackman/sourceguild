@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Bounty, BountyStatus, DisputeStatus, NotificationType } from '@prisma/client';
+import { Bounty, BountyStatus, DisputeStatus, NotificationType, SubmissionStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { BlockchainService, EscrowEvent } from '../blockchain/blockchain.service';
 import { SubmissionsService } from '../submissions/submissions.service';
@@ -44,6 +44,12 @@ export class EscrowEventHandler {
         return this.withBounty(event.args.id, (b) => this.onDisputeOpened(b));
       case 'DisputeResolved':
         return this.withBounty(event.args.id, (b) => this.onDisputeResolved(b, event));
+      case 'ReleaseQueued':
+        return this.withBounty(event.args.id, (b) =>
+          this.onReleaseQueued(b, event.args.contributor, event.args.releaseAt),
+        );
+      case 'ReleaseCancelled':
+        return this.withBounty(event.args.id, (b) => this.onReleaseCancelled(b, event.args.contributor));
     }
   }
 
@@ -61,7 +67,7 @@ export class EscrowEventHandler {
    * (closed tab, failed request). Applies the same checks as that endpoint.
    */
   private async onLocked(event: Extract<EscrowEvent, { eventName: 'FundsLocked' }>) {
-    const { id, ref, company, token, amount, expiresAt } = event.args;
+    const { id, ref, company, token, amount, expiresAt, autoRelease } = event.args;
     const bountyId = BlockchainService.refToUuid(ref);
     if (!bountyId) return;
 
@@ -83,6 +89,7 @@ export class EscrowEventHandler {
         escrowId: id,
         escrowTxHash: bounty.escrowTxHash ?? event.txHash,
         expiresAt: new Date(Number(expiresAt) * 1000),
+        autoRelease,
       },
     });
   }
@@ -130,6 +137,84 @@ export class EscrowEventHandler {
       });
     } else {
       await this.submissions.recordRefund(bounty, 'Dispute resolved in favour of the bounty creator');
+    }
+  }
+
+  /** The submission from `wallet` that the queued/cancelled release refers to. */
+  private findQueuedSubmission(bountyId: string, wallet: string) {
+    return this.prisma.submission.findFirst({
+      where: {
+        bountyId,
+        walletAddress: { equals: wallet, mode: 'insensitive' },
+        status: { in: [SubmissionStatus.PENDING, SubmissionStatus.REJECTED] },
+      },
+      orderBy: [{ mergedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+    });
+  }
+
+  private async onReleaseQueued(bounty: Bounty, contributor: string, releaseAt: bigint) {
+    const submission = await this.findQueuedSubmission(bounty.id, contributor);
+    if (!submission) return;
+    const at = new Date(Number(releaseAt) * 1000);
+    if (submission.releaseAt?.getTime() === at.getTime()) return; // already applied
+
+    await this.prisma.submission.update({ where: { id: submission.id }, data: { releaseAt: at } });
+
+    await this.notifications.create({
+      userId: submission.userId,
+      type: NotificationType.PAYOUT_QUEUED,
+      title: 'Payout Queued',
+      message: `Your merged work on "${bounty.title}" will be paid automatically after ${at.toUTCString()}.`,
+      entityId: submission.id,
+      entityType: 'SUBMISSION',
+    });
+    if (bounty.creatorId) {
+      await this.notifications.create({
+        userId: bounty.creatorId,
+        type: NotificationType.PAYOUT_QUEUED,
+        title: 'Automatic Payout Queued',
+        message:
+          `A PR for "${bounty.title}" was merged, so its payout releases automatically after ${at.toUTCString()}. ` +
+          'If this merge should not be paid, cancel from the bounty page before then; an arbiter will review it.',
+        entityId: submission.id,
+        entityType: 'SUBMISSION',
+      });
+    }
+  }
+
+  /** Company vetoed an auto-release: the escrow is now disputed, so record a dispute for the arbiter. */
+  private async onReleaseCancelled(bounty: Bounty, contributor: string) {
+    const submission = await this.findQueuedSubmission(bounty.id, contributor);
+    if (!submission) return;
+
+    await this.prisma.submission.update({ where: { id: submission.id }, data: { releaseAt: null } });
+    const existing = await this.prisma.dispute.findUnique({ where: { submissionId: submission.id } });
+    if (existing) return;
+
+    const dispute = await this.prisma.dispute.create({
+      data: {
+        bountyId: bounty.id,
+        submissionId: submission.id,
+        openedById: submission.userId,
+        status: DisputeStatus.OPEN,
+        reason:
+          'Opened automatically: the PR was merged and its payout queued, but the bounty creator cancelled the payout.',
+      },
+    });
+
+    const admins = await this.prisma.user.findMany({
+      where: { role: { in: [UserRole.ADMIN, UserRole.MODERATOR] } },
+      select: { id: true },
+    });
+    for (const userId of [submission.userId, ...admins.map((a) => a.id)]) {
+      await this.notifications.create({
+        userId,
+        type: NotificationType.PAYOUT_CANCELLED,
+        title: 'Automatic Payout Cancelled',
+        message: `The creator of "${bounty.title}" cancelled the payout for a merged PR. An arbiter will review it.`,
+        entityId: dispute.id,
+        entityType: 'DISPUTE',
+      });
     }
   }
 

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ForbiddenException 
 import { PrismaService } from '../prisma/prisma.service';
 import { Bounty, BountyStatus } from '@prisma/client';
 import { BlockchainService, EscrowStatus } from '../blockchain/blockchain.service';
+import { GitHubService } from '../github/github.service';
 import { CreateBountyDto } from './dto/create-bounty.dto';
 import { FilterBountiesDto } from './dto/filter-bounties.dto';
 
@@ -10,7 +11,27 @@ export class BountiesService {
   constructor(
     private prisma: PrismaService,
     private blockchain: BlockchainService,
+    private github: GitHubService,
   ) {}
+
+  /**
+   * On a repo with the GitHub App installed, merges trigger payouts from the creator's
+   * escrow, so the creator must be able to merge there themselves.
+   */
+  private async assertCanPostOnRepo(repositoryId: string, userId: string) {
+    const repo = await this.prisma.repository.findUnique({ where: { id: repositoryId } });
+    if (!repo) throw new NotFoundException('Repository not found');
+    if (!repo.installationId) return;
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { githubLogin: true } });
+    if (!user?.githubLogin) {
+      throw new ForbiddenException(`Link your GitHub account to post bounties on ${repo.fullName}`);
+    }
+    const permission = await this.github.repoPermission(repo.installationId, repo.fullName, user.githubLogin);
+    if (!GitHubService.canMerge(permission)) {
+      throw new ForbiddenException(`You need write access to ${repo.fullName} to post bounties on it`);
+    }
+  }
 
   /** Loads a bounty and ensures `userId` created it. */
   private async getOwnedBounty(id: string, userId: string): Promise<Bounty> {
@@ -63,6 +84,8 @@ export class BountiesService {
       }
 
       repositoryId = defaultRepo.id;
+    } else {
+      await this.assertCanPostOnRepo(repositoryId, userId);
     }
 
     return this.prisma.bounty.create({
@@ -295,7 +318,12 @@ export class BountiesService {
     return this.prisma.bounty.update({
       where: { id },
       // The chain is the source of truth for the deadline.
-      data: { escrowTxHash, escrowId, expiresAt: new Date(Number(escrow.expiresAt) * 1000) },
+      data: {
+        escrowTxHash,
+        escrowId,
+        expiresAt: new Date(Number(escrow.expiresAt) * 1000),
+        autoRelease: escrow.autoRelease,
+      },
       include: {
         repository: {
           include: { organization: true },

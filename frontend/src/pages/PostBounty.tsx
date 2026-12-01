@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Upload, Calendar, Tag, Layers,
@@ -52,6 +52,15 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
   const [submitStep, setSubmitStep] = useState<SubmitStep>('idle');
   const [error, setError] = useState<string | null>(null);
 
+  // Repos with the SourceGuild GitHub App installed: merges there can trigger payouts.
+  const [repos, setRepos] = useState<{ id: string; fullName: string }[]>([]);
+  const [repositoryId, setRepositoryId] = useState(DEFAULT_REPOSITORY_ID);
+  const [autoRelease, setAutoRelease] = useState(true);
+  useEffect(() => {
+    api.github.repositories().then((r) => setRepos(r.data)).catch(() => setRepos([]));
+  }, []);
+  const isGitHubRepo = repositoryId !== DEFAULT_REPOSITORY_ID;
+
   const [formData, setFormData] = useState({
     title: '',
     protocol: '',
@@ -95,7 +104,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       };
 
       const createResponse = await api.bounties.create({
-        repositoryId: DEFAULT_REPOSITORY_ID,
+        repositoryId,
         title: formData.title,
         description: formData.description,
         requirements: formData.requirements.split('\n').map(r => r.trim()).filter(Boolean),
@@ -115,6 +124,8 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
           ({ lockHash } = await approveAndLockFunds(
             wagmiConfig, amount, formData.rewardToken as Currency, bountyId!,
             parseInt(formData.duration) || 7,
+            // Auto-release needs a GitHub-connected repo so merges can be verified.
+            isGitHubRepo && autoRelease,
             () => setSubmitStep('approving'),
             () => {},
             () => setSubmitStep('locking'),
@@ -300,6 +311,43 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
                   placeholder={'Experience with React\nClean, documented code\nUnit tests for critical functions'}
                   className={`${fieldCls} resize-y`} />
               </FormField>
+            </div>
+          </section>
+
+          <hr className="sg-divider" />
+
+          {/* Section: Repository */}
+          <section>
+            <h2 className="t-section-title mb-5">Repository</h2>
+            <div className="space-y-4">
+              <FormField
+                label="GitHub repository"
+                hint={repos.length
+                  ? 'Only repositories with the SourceGuild GitHub App installed are listed. You need write access to the one you pick.'
+                  : 'Install the SourceGuild GitHub App on a repository to have merged PRs verified and paid automatically.'}
+              >
+                <select value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}
+                  disabled={isSubmitting} className={fieldCls}>
+                  <option value={DEFAULT_REPOSITORY_ID}>Not linked to a repository</option>
+                  {repos.map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
+                </select>
+              </FormField>
+
+              {isGitHubRepo && (
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" checked={autoRelease} disabled={isSubmitting}
+                    onChange={(e) => setAutoRelease(e.target.checked)}
+                    className="mt-1 accent-violet-500" />
+                  <span>
+                    <span className="t-body-sm block" style={{ color: '#f0f0f8' }}>Pay automatically when the PR is merged</span>
+                    <span className="t-meta block mt-0.5">
+                      Merging the contributor's PR into the default branch counts as your approval. The payout is queued and
+                      released 24 hours later; you can cancel within that window, which sends the case to an arbiter.
+                      This is recorded in the escrow contract when you fund the bounty.
+                    </span>
+                  </span>
+                </label>
+              )}
             </div>
           </section>
 

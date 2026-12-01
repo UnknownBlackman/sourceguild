@@ -34,6 +34,7 @@ export interface Bounty {
   expiresAt?: string;
   escrowTxHash?: string;
   escrowId?: string;
+  autoRelease?: boolean;
   protocol?: string;
   createdAt: string;
   updatedAt: string;
@@ -75,6 +76,8 @@ export interface User {
   githubAvatar?: string;
   walletAddress?: string;
   role?: 'CONTRIBUTOR' | 'BOUNTY_CREATOR' | 'DAO_ADMIN' | 'MODERATOR' | 'ADMIN';
+  githubId?: number | null;
+  githubLogin?: string | null;
   createdAt: string;
 }
 
