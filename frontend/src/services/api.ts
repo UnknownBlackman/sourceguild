@@ -114,6 +114,12 @@ class ApiClient {
       this.client.post('/disputes', { submissionId, reason }),
 
     mine: () => this.client.get('/disputes/mine'),
+
+    adminQueue: (status?: 'REQUESTED' | 'OPEN' | 'RESOLVED' | 'DISMISSED') =>
+      this.client.get('/disputes', { params: status ? { status } : {} }),
+
+    dismiss: (id: string, resolution: string) =>
+      this.client.patch(`/disputes/${id}/dismiss`, { resolution }),
   };
 
   // Companies endpoints

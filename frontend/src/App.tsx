@@ -8,6 +8,7 @@ import { BountyDetail } from './pages/BountyDetail';
 import { FAQ } from './pages/FAQ';
 import { PostBounty } from './pages/PostBounty';
 import { Profile } from './pages/Profile';
+import { AdminDisputes } from './pages/AdminDisputes';
 import { Bounty, ViewState } from './types';
 import { WalletProvider } from './contexts/WalletContext';
 
@@ -53,7 +54,7 @@ export default function App() {
     // Initial load
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get('view') as ViewState;
-    if (viewParam && ['landing', 'marketplace', 'dashboard', 'detail', 'faq', 'post-bounty', 'profile'].includes(viewParam)) {
+    if (viewParam && ['landing', 'marketplace', 'dashboard', 'detail', 'faq', 'post-bounty', 'profile', 'admin'].includes(viewParam)) {
       // If detail view but no bounty selected (e.g. refresh), fallback to marketplace
       if (viewParam === 'detail') {
         setView('marketplace');
@@ -183,6 +184,19 @@ export default function App() {
                 className="w-full"
               >
                 <Profile onBack={() => handleViewChange('dashboard')} />
+              </MotionDiv>
+            )}
+
+            {view === 'admin' && (
+              <MotionDiv
+                key="admin"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <AdminDisputes />
               </MotionDiv>
             )}
           </AnimatePresence>

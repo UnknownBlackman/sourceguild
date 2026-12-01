@@ -18,7 +18,10 @@
     />
 
     <style>
-      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      /* In a layer so Tailwind's utilities (p-4, mt-6, …) can override it; unlayered rules beat every layer. */
+      @layer base {
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      }
       body {
         font-family: 'Inter', sans-serif;
         background: #06060a;

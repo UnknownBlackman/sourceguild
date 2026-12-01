@@ -74,6 +74,7 @@ export interface User {
   githubUsername?: string;
   githubAvatar?: string;
   walletAddress?: string;
+  role?: 'CONTRIBUTOR' | 'BOUNTY_CREATOR' | 'DAO_ADMIN' | 'MODERATOR' | 'ADMIN';
   createdAt: string;
 }
 
@@ -106,7 +107,7 @@ export interface Reputation {
 }
 
 // UI Types
-export type ViewState = 'landing' | 'marketplace' | 'dashboard' | 'detail' | 'faq' | 'post-bounty' | 'profile';
+export type ViewState = 'landing' | 'marketplace' | 'dashboard' | 'detail' | 'faq' | 'post-bounty' | 'profile' | 'admin';
 
 export interface UserState {
   isConnected: boolean;
