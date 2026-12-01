@@ -57,6 +57,7 @@ export interface Submission {
   reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
+  dispute?: { id: string; status: 'REQUESTED' | 'OPEN' | 'RESOLVED' | 'DISMISSED'; resolution?: string } | null;
   // review: Is this necessary?
   user?: {
     id: string;

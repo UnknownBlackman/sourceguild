@@ -194,6 +194,9 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
               <SubmissionsPanel
                 bountyId={bounty.id}
                 isFunded={hasLockedFunds}
+                bountyStatus={bounty.status}
+                expiresAt={bounty.expiresAt}
+                currentUserId={user.user?.id}
                 submissions={submissions}
                 onSubmissionUpdated={fetchSubmissions}
                 isOwner={isOwner}
