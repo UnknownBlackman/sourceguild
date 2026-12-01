@@ -13,6 +13,8 @@ import { StatsModule } from './stats/stats.module';
 import { UsersModule } from './users/users.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CommonModule } from './common/common.module';
+import { EscrowSyncModule } from './escrow-sync/escrow-sync.module';
+import { DisputesModule } from './disputes/disputes.module';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { CommonModule } from './common/common.module';
     UsersModule,
     NotificationsModule,
     CommonModule,
+    EscrowSyncModule,
+    DisputesModule,
   ],
 })
 export class AppModule {}

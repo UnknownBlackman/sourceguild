@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, Check, X, Clock, User, GitCommit, AlertTriangle } from 'lucide-react';
+import { ExternalLink, Check, X, Clock, User, GitCommit, AlertTriangle, Scale } from 'lucide-react';
 import { Button, Badge } from './UIComponents';
 import api from '../services/api';
 import { wagmiConfig } from '../contexts/WalletContext';
@@ -15,20 +15,35 @@ interface Submission {
   createdAt: string;
   reviewedAt?: string;
   rejectionReason?: string;
+  userId?: string;
   user: { id: string; name?: string; walletAddress: string; avatar?: string };
+  dispute?: { id: string; status: 'REQUESTED' | 'OPEN' | 'RESOLVED' | 'DISMISSED'; resolution?: string } | null;
 }
+
+/** Must match BountyEscrow.DISPUTE_WINDOW. */
+const DISPUTE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+const DISPUTE_LABEL: Record<string, string> = {
+  REQUESTED: 'Dispute requested — awaiting arbiter',
+  OPEN: 'Dispute open — refunds paused',
+  RESOLVED: 'Dispute resolved',
+  DISMISSED: 'Dispute dismissed',
+};
 
 interface SubmissionsPanelProps {
   bountyId: string;
   /** Bounty has funds locked in escrow: accepting pays out on-chain. */
   isFunded: boolean;
+  bountyStatus: string;
+  expiresAt?: string;
+  currentUserId?: string;
   submissions: Submission[];
   onSubmissionUpdated: () => void;
   isOwner: boolean;
 }
 
 export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
-  bountyId, isFunded, submissions, onSubmissionUpdated, isOwner,
+  bountyId, isFunded, bountyStatus, expiresAt, currentUserId, submissions, onSubmissionUpdated, isOwner,
 }) => {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [confirmAccept, setConfirmAccept] = useState<string | null>(null);
@@ -61,6 +76,32 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
         : msg);
     }
     finally { setProcessingId(null); setConfirmAccept(null); }
+  };
+
+  const canDispute = (sub: Submission) => {
+    if (!isFunded || sub.dispute || (sub.userId ?? sub.user?.id) !== currentUserId) return false;
+    if (bountyStatus === 'COMPLETED' || bountyStatus === 'CANCELLED') return false;
+    const now = Date.now();
+    const deadline = expiresAt ? new Date(expiresAt).getTime() : Infinity;
+    if (now >= deadline + DISPUTE_WINDOW_MS) return false;
+    return sub.status === 'REJECTED' || (sub.status === 'PENDING' && now >= deadline);
+  };
+
+  const handleDispute = async (sub: Submission) => {
+    const reason = window.prompt(
+      'Explain why this submission should be paid (at least 20 characters). ' +
+      'An arbiter will review it; refunds are paused once they open the dispute.',
+    );
+    if (!reason) return;
+    setError(null);
+    try {
+      setProcessingId(sub.id);
+      await api.disputes.create(sub.id, reason.trim());
+      onSubmissionUpdated();
+    } catch (e: any) {
+      const msg = e?.response?.data?.message;
+      setError(Array.isArray(msg) ? msg.join(', ') : msg || 'Failed to request a dispute');
+    } finally { setProcessingId(null); }
   };
 
   const handleReject = async (id: string) => {
@@ -163,7 +204,25 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                     Reason: {sub.rejectionReason}
                   </p>
                 )}
+                {sub.dispute && (
+                  <p className="t-meta flex items-center gap-1.5" style={{ color: '#f59e0b' }}>
+                    <Scale className="w-3.5 h-3.5 flex-shrink-0" />
+                    {DISPUTE_LABEL[sub.dispute.status]}
+                    {sub.dispute.resolution && `: ${sub.dispute.resolution}`}
+                  </p>
+                )}
               </div>
+
+              {/* Contributor action: escalate to the arbiter */}
+              {canDispute(sub) && (
+                <div className="flex pt-4 mt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                  <Button size="sm" variant="outline" onClick={() => handleDispute(sub)}
+                    isLoading={processingId === sub.id} disabled={processingId !== null}
+                    icon={<Scale className="w-3.5 h-3.5" />}>
+                    Raise dispute
+                  </Button>
+                </div>
+              )}
 
               {/* Owner actions */}
               {isOwner && sub.status === 'PENDING' && (

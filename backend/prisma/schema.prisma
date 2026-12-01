@@ -15,30 +15,31 @@ model Nonce {
   expiresAt     DateTime
   used          Boolean  @default(false)
   createdAt     DateTime @default(now())
-  
+
   @@index([walletAddress])
   @@map("nonces")
 }
 
 // ============ USERS ============
 model User {
-  id            String       @id @default(uuid())
-  walletAddress String       @unique
+  id            String   @id @default(uuid())
+  walletAddress String   @unique
   name          String?
-  email         String?      @unique
+  email         String?  @unique
   bio           String?
   avatar        String?
-  role          UserRole     @default(CONTRIBUTOR)
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  
-  submissions   Submission[]
-  reputation    Reputation?
-  organizations OrganizationMember[]
-  createdBounties Bounty[]   @relation("CreatedBounties")
-  claimedBounties Bounty[]   @relation("ClaimedBounties")
-  notifications Notification[]
-  
+  role          UserRole @default(CONTRIBUTOR)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  submissions     Submission[]
+  disputes        Dispute[]
+  reputation      Reputation?
+  organizations   OrganizationMember[]
+  createdBounties Bounty[]             @relation("CreatedBounties")
+  claimedBounties Bounty[]             @relation("ClaimedBounties")
+  notifications   Notification[]
+
   @@map("users")
 }
 
@@ -61,23 +62,23 @@ model Organization {
   githubOrg   String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  
+
   members      OrganizationMember[]
   repositories Repository[]
-  
+
   @@map("organizations")
 }
 
 model OrganizationMember {
-  id             String       @id @default(uuid())
+  id             String   @id @default(uuid())
   organizationId String
   userId         String
-  role           OrgRole      @default(MEMBER)
-  createdAt      DateTime     @default(now())
-  
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  role           OrgRole  @default(MEMBER)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@unique([organizationId, userId])
   @@map("organization_members")
 }
@@ -90,23 +91,23 @@ enum OrgRole {
 
 // ============ REPOSITORIES ============
 model Repository {
-  id             String       @id @default(uuid())
+  id             String   @id @default(uuid())
   organizationId String
-  githubId       Int          @unique
+  githubId       Int      @unique
   name           String
   fullName       String
   description    String?
   url            String
   language       String?
-  stars          Int          @default(0)
-  forks          Int          @default(0)
-  isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  bounties       Bounty[]
-  
+  stars          Int      @default(0)
+  forks          Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bounties     Bounty[]
+
   @@map("repositories")
 }
 
@@ -132,16 +133,18 @@ model Bounty {
   expiresAt      DateTime?
   escrowTxHash   String?
   escrowId       String?      @unique // bytes32 id in BountyEscrow, set once funding is verified on-chain
+  disputedAt     DateTime? // set while an on-chain dispute is open
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
-  
-  repository     Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  creator        User?        @relation("CreatedBounties", fields: [creatorId], references: [id])
-  creatorId      String?
-  claimedBy      User?        @relation("ClaimedBounties", fields: [claimedById], references: [id])
-  submissions    Submission[]
-  payments       Payment[]
-  
+
+  repository  Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  creator     User?        @relation("CreatedBounties", fields: [creatorId], references: [id])
+  creatorId   String?
+  claimedBy   User?        @relation("ClaimedBounties", fields: [claimedById], references: [id])
+  submissions Submission[]
+  payments    Payment[]
+  disputes    Dispute[]
+
   @@map("bounties")
 }
 
@@ -177,11 +180,12 @@ model Submission {
   reviewedAt      DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
-  
-  bounty          Bounty           @relation(fields: [bountyId], references: [id], onDelete: Cascade)
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  payment         Payment?
-  
+
+  bounty  Bounty   @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment Payment?
+  dispute Dispute?
+
   @@map("submissions")
 }
 
@@ -197,7 +201,8 @@ model Payment {
   id              String        @id @default(uuid())
   bountyId        String
   submissionId    String        @unique
-  amount          Decimal       @db.Decimal(20, 6)
+  amount          Decimal       @db.Decimal(20, 6) // what the contributor received (after platform fee)
+  fee             Decimal       @default(0) @db.Decimal(20, 6)
   currency        Currency
   recipientWallet String
   txHash          String?
@@ -205,10 +210,10 @@ model Payment {
   completedAt     DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
-  
-  bounty          Bounty        @relation(fields: [bountyId], references: [id], onDelete: Cascade)
-  submission      Submission    @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  
+
+  bounty     Bounty     @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
   @@map("payments")
 }
 
@@ -227,32 +232,33 @@ model Reputation {
   level             Int      @default(1)
   badges            String[]
   completedBounties Int      @default(0)
-  totalEarned       Decimal  @db.Decimal(20, 6) @default(0)
+  totalEarned       Decimal  @default(0) @db.Decimal(20, 6)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
-  
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@map("reputation")
 }
 
 // ============ NOTIFICATIONS ============
 model Notification {
-  id        String           @id @default(uuid())
-  userId    String
-  type      NotificationType
-  title     String
-  message   String
-  entityId  String?
-  entityType String?         // BOUNTY, SUBMISSION, PAYMENT
-  isRead    Boolean          @default(false)
-  createdAt DateTime         @default(now())
-  
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  id         String           @id @default(uuid())
+  userId     String
+  type       NotificationType
+  title      String
+  message    String
+  entityId   String?
+  entityType String? // BOUNTY, SUBMISSION, PAYMENT
+  isRead     Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId])
   @@map("notifications")
 }
+
 // TODO: We may add more types in the future
 enum NotificationType {
   SUBMISSION_RECEIVED
@@ -262,4 +268,45 @@ enum NotificationType {
   PAYMENT_COMPLETED
   BOUNTY_EXPIRED
   BOUNTY_DEADLINE_NEAR
+  BOUNTY_REFUNDED
+  DISPUTE_REQUESTED
+  DISPUTE_UPDATED
+}
+
+// ============ DISPUTES ============
+// A contributor's request for arbitration. On-chain actions (openDispute/resolveDispute) are
+// taken by the escrow owner (a multisig); the chain sync moves these through OPEN → RESOLVED.
+model Dispute {
+  id           String        @id @default(uuid())
+  bountyId     String
+  submissionId String        @unique
+  openedById   String
+  reason       String
+  status       DisputeStatus @default(REQUESTED)
+  resolution   String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  bounty     Bounty     @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  openedBy   User       @relation(fields: [openedById], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("disputes")
+}
+
+enum DisputeStatus {
+  REQUESTED // waiting for the arbiter
+  OPEN // openDispute() confirmed on-chain
+  RESOLVED // resolveDispute() confirmed on-chain, or the company released/refunded
+  DISMISSED // arbiter declined to open it
+}
+
+// ============ CHAIN SYNC ============
+model ChainCursor {
+  id          String   @id // e.g. "escrow:<chainId>:<address>"
+  blockNumber BigInt
+  updatedAt   DateTime @updatedAt
+
+  @@map("chain_cursors")
 }

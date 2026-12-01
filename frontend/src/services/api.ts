@@ -108,6 +108,14 @@ class ApiClient {
     withdraw: (id: string) => this.client.post(`/submissions/${id}/withdraw`),
   };
 
+  // Disputes endpoints
+  disputes = {
+    create: (submissionId: string, reason: string) =>
+      this.client.post('/disputes', { submissionId, reason }),
+
+    mine: () => this.client.get('/disputes/mine'),
+  };
+
   // Companies endpoints
   companies = {
     getAll: (page = 1, limit = 20) =>
