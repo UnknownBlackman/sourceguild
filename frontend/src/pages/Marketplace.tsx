@@ -40,6 +40,12 @@ function transformBountyForUI(apiBounty: any): Bounty {
     updatedAt: apiBounty.updatedAt,
     protocolUrl: apiBounty.protocolUrl,
     githubIssueUrl: apiBounty.githubIssueUrl,
+    requirements: apiBounty.requirements,
+    // Escrow state: the detail page needs these to pay out, refund and extend.
+    expiresAt: apiBounty.expiresAt,
+    escrowTxHash: apiBounty.escrowTxHash,
+    escrowId: apiBounty.escrowId,
+    autoRelease: apiBounty.autoRelease,
     protocol: apiBounty.repository?.organization?.name || 'Unknown',
     rewardAmount: apiBounty.amount?.toString() || '0',
     rewardToken: apiBounty.currency || 'USDC',
