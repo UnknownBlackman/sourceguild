@@ -52,7 +52,7 @@ function transformBountyForUI(apiBounty: any): Bounty {
   };
 }
 
-const STATUS_OPTIONS = ['ALL', 'OPEN', 'COMPLETED', 'CANCELLED'] as const;
+const STATUS_OPTIONS = ['ALL', 'OPEN', 'COMPLETED', 'EXPIRED', 'CANCELLED'] as const;
 type StatusFilter = typeof STATUS_OPTIONS[number];
 
 export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPostBounty }) => {

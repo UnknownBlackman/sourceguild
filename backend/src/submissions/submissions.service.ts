@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReputationService } from '../reputation/reputation.service';
-import { BountyStatus, SubmissionStatus, NotificationType } from '@prisma/client';
+import { BountyStatus, SubmissionStatus, NotificationType, PaymentStatus } from '@prisma/client';
+import { BlockchainService, EscrowStatus } from '../blockchain/blockchain.service';
 import { CreateSubmissionDto } from './dto/create-submission.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -11,7 +12,27 @@ export class SubmissionsService {
     private prisma: PrismaService,
     private reputationService: ReputationService,
     private notificationsService: NotificationsService,
+    private blockchain: BlockchainService,
   ) {}
+
+  /** Loads a submission with its bounty and ensures `userId` created the bounty. */
+  private async getReviewableSubmission(submissionId: string, userId: string) {
+    const submission = await this.prisma.submission.findUnique({
+      where: { id: submissionId },
+      include: { bounty: true },
+    });
+
+    if (!submission) {
+      throw new NotFoundException('Submission not found');
+    }
+    if (submission.bounty.creatorId !== userId) {
+      throw new ForbiddenException('Only the bounty creator can review submissions');
+    }
+    if (submission.status !== SubmissionStatus.PENDING) {
+      throw new BadRequestException('Submission already reviewed');
+    }
+    return submission;
+  }
 
   async create(userId: string, dto: CreateSubmissionDto) {
     const bounty = await this.prisma.bounty.findUnique({
@@ -22,17 +43,19 @@ export class SubmissionsService {
       throw new NotFoundException('Bounty not found');
     }
 
-    // Block submissions on completed, cancelled, or expired bounties
-    if (bounty.status === BountyStatus.COMPLETED || bounty.status === BountyStatus.CANCELLED) {
+    if (bounty.status !== BountyStatus.OPEN) {
       throw new BadRequestException('This bounty is not accepting submissions');
+    }
+
+    if (bounty.creatorId === userId) {
+      throw new BadRequestException('You cannot submit to your own bounty');
     }
 
     // Check if bounty has expired
     if (bounty.expiresAt && new Date() > new Date(bounty.expiresAt)) {
-      // Auto-expire the bounty
-      await this.prisma.bounty.update({
-        where: { id: dto.bountyId },
-        data: { status: BountyStatus.COMPLETED }
+      await this.prisma.bounty.updateMany({
+        where: { id: dto.bountyId, status: BountyStatus.OPEN },
+        data: { status: BountyStatus.EXPIRED },
       });
       throw new BadRequestException('This bounty has expired');
     }
@@ -161,79 +184,99 @@ export class SubmissionsService {
     });
   }
 
-  async approve(submissionId: string) {
-    const submission = await this.prisma.submission.findUnique({
-      where: { id: submissionId },
-      include: { bounty: true, user: true },
-    });
+  /**
+   * Accept a submission. For a funded bounty, the creator must first call
+   * BountyEscrow.release(escrowId, submission.walletAddress) from their wallet;
+   * this verifies that on-chain and records the payment as completed.
+   */
+  async approve(submissionId: string, userId: string, releaseTxHash?: string) {
+    const submission = await this.getReviewableSubmission(submissionId, userId);
+    const { bounty } = submission;
 
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
-    if (submission.status !== SubmissionStatus.PENDING) {
-      throw new BadRequestException('Submission already reviewed');
-    }
-    
-    // review: This may not be necessary since other submissions are auto-rejected once one is accepted.
-    if (submission.bounty.status === BountyStatus.COMPLETED || submission.bounty.status === BountyStatus.CANCELLED) {
+    if (bounty.status === BountyStatus.COMPLETED || bounty.status === BountyStatus.CANCELLED) {
       throw new BadRequestException('Bounty is already completed or cancelled');
     }
 
-    // Update submission
-    const updated = await this.prisma.submission.update({
-      where: { id: submissionId },
-      data: {
-        status: SubmissionStatus.APPROVED,
-        reviewedAt: new Date(),
-      },
+    const isPaid = Number(bounty.amount) > 0;
+    if (isPaid) {
+      if (!bounty.escrowId) {
+        throw new BadRequestException('This bounty was never funded, so it cannot pay out');
+      }
+      if (!releaseTxHash) {
+        throw new BadRequestException('releaseTxHash is required for a funded bounty');
+      }
+      const escrow = await this.blockchain.getEscrow(bounty.escrowId as `0x${string}`);
+      if (
+        !escrow ||
+        escrow.status !== EscrowStatus.Released ||
+        escrow.contributor.toLowerCase() !== submission.walletAddress.toLowerCase()
+      ) {
+        throw new BadRequestException(
+          "Escrow has not been released to this submission's wallet on-chain",
+        );
+      }
+    }
+
+    const reviewedAt = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Conditional update guards against two concurrent approvals.
+      const { count } = await tx.submission.updateMany({
+        where: { id: submissionId, status: SubmissionStatus.PENDING },
+        data: { status: SubmissionStatus.APPROVED, reviewedAt },
+      });
+      if (count === 0) {
+        throw new BadRequestException('Submission already reviewed');
+      }
+
+      await tx.submission.updateMany({
+        where: {
+          bountyId: bounty.id,
+          id: { not: submissionId },
+          status: SubmissionStatus.PENDING,
+        },
+        data: {
+          status: SubmissionStatus.REJECTED,
+          rejectionReason: 'Another submission was accepted',
+          reviewedAt,
+        },
+      });
+
+      await tx.bounty.update({
+        where: { id: bounty.id },
+        data: { status: BountyStatus.COMPLETED },
+      });
+
+      await this.reputationService.addPointsForCompletion(
+        submission.userId,
+        Number(bounty.amount),
+        tx,
+      );
+
+      if (isPaid) {
+        await tx.payment.create({
+          data: {
+            bountyId: bounty.id,
+            submissionId: submission.id,
+            amount: bounty.amount,
+            currency: bounty.currency,
+            recipientWallet: submission.walletAddress,
+            txHash: releaseTxHash,
+            status: PaymentStatus.COMPLETED,
+            completedAt: reviewedAt,
+          },
+        });
+      }
+
+      return tx.submission.findUniqueOrThrow({ where: { id: submissionId } });
     });
 
-    // Auto-reject all other pending submissions for this bounty
-    await this.prisma.submission.updateMany({
-      where: {
-        bountyId: submission.bountyId,
-        id: { not: submissionId },
-        status: SubmissionStatus.PENDING,
-      },
-      data: {
-        status: SubmissionStatus.REJECTED,
-        rejectionReason: 'Another submission was accepted',
-        reviewedAt: new Date(),
-      },
-    });
-
-    // Update bounty status
-    await this.prisma.bounty.update({
-      where: { id: submission.bountyId },
-      data: { status: BountyStatus.COMPLETED },
-    });
-
-    // Update reputation
-    await this.reputationService.addPointsForCompletion(
-      submission.userId,
-      Number(submission.bounty.amount),
-    );
-
-    // Create payment record using submission's walletAddress
-    await this.prisma.payment.create({
-      data: {
-        bountyId: submission.bountyId,
-        submissionId: submission.id,
-        amount: submission.bounty.amount,
-        currency: submission.bounty.currency,
-        recipientWallet: submission.walletAddress,
-        status: 'PENDING',
-      },
-    });
-
-
-    // Notify the user
     await this.notificationsService.create({
       userId: submission.userId,
-      type: NotificationType.SUBMISSION_APPROVED,
-      title: 'Submission Approved',
-      message: `Your submission for "${submission.bounty.title}" has been approved!`,
+      type: isPaid ? NotificationType.PAYMENT_COMPLETED : NotificationType.SUBMISSION_APPROVED,
+      title: isPaid ? 'Submission Approved & Paid' : 'Submission Approved',
+      message: isPaid
+        ? `Your submission for "${bounty.title}" was approved and ${bounty.amount} ${bounty.currency} was sent to your wallet.`
+        : `Your submission for "${bounty.title}" has been approved!`,
       entityId: submission.id,
       entityType: 'SUBMISSION',
     });
@@ -241,20 +284,8 @@ export class SubmissionsService {
     return updated;
   }
 
-  async reject(submissionId: string, reason: string) {
-    // review: Confirm if this doesn't make use of the rejection dto
-    const submission = await this.prisma.submission.findUnique({
-      where: { id: submissionId },
-      include: { bounty: true },
-    });
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
-    if (submission.status !== SubmissionStatus.PENDING) {
-      throw new BadRequestException('Submission already reviewed');
-    }
+  async reject(submissionId: string, userId: string, reason: string) {
+    const submission = await this.getReviewableSubmission(submissionId, userId);
 
     // Update submission
     const updated = await this.prisma.submission.update({

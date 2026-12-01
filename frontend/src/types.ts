@@ -19,7 +19,7 @@ export interface Bounty {
   };
   amount: number;
   currency: 'USDC' | 'USDT';
-  status: 'OPEN' | 'COMPLETED' | 'CANCELLED';
+  status: 'OPEN' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
   // review: How is this difficulty enum even used?
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
   tags: string[];
@@ -33,6 +33,7 @@ export interface Bounty {
   claimedAt?: string;
   expiresAt?: string;
   escrowTxHash?: string;
+  escrowId?: string;
   protocol?: string;
   createdAt: string;
   updatedAt: string;
@@ -143,7 +144,9 @@ export function formatBountyForUI(bounty: Bounty) {
     statusDisplay = 'Completed';
   } else if (bounty.status === 'CANCELLED') {
     statusDisplay = 'Cancelled';
-  } 
+  } else if (bounty.status === 'EXPIRED') {
+    statusDisplay = 'Expired';
+  }
 
   return {
     id: bounty.id,

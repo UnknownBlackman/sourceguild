@@ -99,7 +99,8 @@ class ApiClient {
     
     getById: (id: string) => this.client.get(`/submissions/${id}`),
     
-    approve: (id: string) => this.client.post(`/submissions/${id}/approve`),
+    approve: (id: string, releaseTxHash?: string) =>
+      this.client.post(`/submissions/${id}/approve`, { releaseTxHash }),
     
     reject: (id: string, reason: string) =>
       this.client.post(`/submissions/${id}/reject`, { reason }),

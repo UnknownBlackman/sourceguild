@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class ReputationService {
@@ -36,8 +37,13 @@ export class ReputationService {
     });
   }
 
-  async addPointsForCompletion(userId: string, bountyAmount: number) {
-    const reputation = await this.prisma.reputation.findUnique({ where: { userId } });
+  /** Pass `db` to run inside a caller's transaction. */
+  async addPointsForCompletion(
+    userId: string,
+    bountyAmount: number,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const reputation = await db.reputation.findUnique({ where: { userId } });
     if (!reputation) return;
 
     const basePoints = this.POINTS.BOUNTY_COMPLETE;
@@ -48,7 +54,7 @@ export class ReputationService {
     const newLevel = this.calculateLevel(newPoints);
     const newBadges = this.checkForNewBadges(reputation.completedBounties + 1, reputation.badges);
 
-    return this.prisma.reputation.update({
+    return db.reputation.update({
       where: { userId },
       data: {
         points: newPoints,

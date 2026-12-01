@@ -7,7 +7,7 @@ import {
 import { Button } from '../components/UIComponents';
 import { useWallet, wagmiConfig } from '../contexts/WalletContext';
 import api from '../services/api';
-import { approveAndLockFunds } from '../services/escrow';
+import { approveAndLockFunds, type Currency } from '../services/escrow';
 
 const MotionDiv = motion.div as any;
 
@@ -110,18 +110,18 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       bountyId = createResponse.data.id;
 
       if (amount > 0) {
+        let lockHash: `0x${string}`;
         try {
-          const { lockHash } = await approveAndLockFunds(
-            wagmiConfig, amount, bountyId!,
+          ({ lockHash } = await approveAndLockFunds(
+            wagmiConfig, amount, formData.rewardToken as Currency, bountyId!,
             parseInt(formData.duration) || 7,
             () => setSubmitStep('approving'),
             () => {},
             () => setSubmitStep('locking'),
             () => {},
-          );
-          setSubmitStep('updating');
-          await api.bounties.updateEscrow(bountyId!, lockHash);
+          ));
         } catch (escrowErr: any) {
+          // Nothing was locked on-chain, so it's safe to roll the bounty back.
           if (bountyId) {
             try { await api.bounties.delete(bountyId); } catch {}
           }
@@ -129,6 +129,25 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
             escrowErr.message?.includes('User rejected') || escrowErr.message?.includes('denied')
               ? 'Transaction cancelled. Please try again.'
               : 'Failed to lock funds in escrow. Please try again.'
+          );
+        }
+
+        // Funds are locked now: never delete the bounty from here on. The backend verifies the
+        // escrow on-chain, so retry a few times in case its RPC node is a block behind.
+        setSubmitStep('updating');
+        let recorded = false;
+        for (let attempt = 0; attempt < 4 && !recorded; attempt++) {
+          try {
+            await api.bounties.updateEscrow(bountyId!, lockHash);
+            recorded = true;
+          } catch {
+            await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
+          }
+        }
+        if (!recorded) {
+          throw new Error(
+            `Funds were locked (tx ${lockHash}) but the server could not confirm it yet. ` +
+            'Do not post again — contact support with this transaction hash.'
           );
         }
       }
