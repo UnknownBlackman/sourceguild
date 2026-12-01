@@ -108,6 +108,15 @@ class ApiClient {
     withdraw: (id: string) => this.client.post(`/submissions/${id}/withdraw`),
   };
 
+  // GitHub endpoints
+  github = {
+    link: (code: string) => this.client.post('/github/link', { code }),
+
+    unlink: () => this.client.delete('/github/link'),
+
+    repositories: () => this.client.get('/github/repositories'),
+  };
+
   // Disputes endpoints
   disputes = {
     create: (submissionId: string, reason: string) =>

@@ -33,6 +33,8 @@ const ESCROW_ABI = [
           { name: 'contributor', type: 'address' },
           { name: 'disputedAt', type: 'uint64' },
           { name: 'amount', type: 'uint256' },
+          { name: 'autoRelease', type: 'bool' },
+          { name: 'releaseAt', type: 'uint64' },
         ],
       },
     ],
@@ -40,16 +42,26 @@ const ESCROW_ABI = [
 ] as const;
 
 export const ESCROW_EVENTS_ABI = parseAbi([
-  'event FundsLocked(bytes32 indexed id, bytes32 indexed ref, address indexed company, address token, uint256 amount, uint256 expiresAt)',
+  'event FundsLocked(bytes32 indexed id, bytes32 indexed ref, address indexed company, address token, uint256 amount, uint256 expiresAt, bool autoRelease)',
   'event FundsReleased(bytes32 indexed id, address indexed contributor, uint256 payout, uint256 fee)',
   'event FundsRefunded(bytes32 indexed id, address indexed company, uint256 amount)',
   'event BountyExtended(bytes32 indexed id, uint256 newExpiresAt)',
   'event DisputeOpened(bytes32 indexed id)',
   'event DisputeResolved(bytes32 indexed id, address indexed contributor, uint256 contributorPayout, uint256 companyRefund, uint256 fee)',
+  'event ReleaseQueued(bytes32 indexed id, address indexed contributor, uint256 releaseAt)',
+  'event ReleaseCancelled(bytes32 indexed id, address indexed contributor)',
 ]);
 
 interface EscrowEventArgs {
-  FundsLocked: { id: Hex; ref: Hex; company: Address; token: Address; amount: bigint; expiresAt: bigint };
+  FundsLocked: {
+    id: Hex;
+    ref: Hex;
+    company: Address;
+    token: Address;
+    amount: bigint;
+    expiresAt: bigint;
+    autoRelease: boolean;
+  };
   FundsReleased: { id: Hex; contributor: Address; payout: bigint; fee: bigint };
   FundsRefunded: { id: Hex; company: Address; amount: bigint };
   BountyExtended: { id: Hex; newExpiresAt: bigint };
@@ -61,6 +73,8 @@ interface EscrowEventArgs {
     companyRefund: bigint;
     fee: bigint;
   };
+  ReleaseQueued: { id: Hex; contributor: Address; releaseAt: bigint };
+  ReleaseCancelled: { id: Hex; contributor: Address };
 }
 
 /** A decoded escrow event plus where it happened. */
@@ -81,6 +95,7 @@ export enum EscrowStatus {
   Disputed = 2,
   Released = 3,
   Refunded = 4,
+  Queued = 5,
 }
 
 export interface EscrowDetails {
@@ -92,6 +107,8 @@ export interface EscrowDetails {
   contributor: Address;
   disputedAt: bigint;
   amount: bigint;
+  autoRelease: boolean;
+  releaseAt: bigint;
 }
 
 /** USDC and USDT on Base both use 6 decimals. */
@@ -148,6 +165,10 @@ export class BlockchainService {
   static splitFee(amount: bigint, feeBps: number): { payout: bigint; fee: bigint } {
     const fee = (amount * BigInt(feeBps)) / 10_000n;
     return { payout: amount - fee, fee };
+  }
+
+  get rpcEndpoint(): string {
+    return this.rpcUrl;
   }
 
   get escrowAddress(): string | undefined {

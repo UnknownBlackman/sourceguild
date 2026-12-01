@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ReputationService } from '../reputation/reputation.service';
 import { Bounty, BountyStatus, DisputeStatus, SubmissionStatus, NotificationType, PaymentStatus } from '@prisma/client';
 import { BlockchainService, EscrowStatus } from '../blockchain/blockchain.service';
+import { GitHubService } from '../github/github.service';
 import { CreateSubmissionDto } from './dto/create-submission.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -46,6 +47,7 @@ export class SubmissionsService {
   async create(userId: string, dto: CreateSubmissionDto) {
     const bounty = await this.prisma.bounty.findUnique({
       where: { id: dto.bountyId },
+      include: { repository: { select: { fullName: true, installationId: true } } },
     });
 
     if (!bounty) {
@@ -72,11 +74,23 @@ export class SubmissionsService {
     // Get user's wallet address
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { walletAddress: true },
+      select: { walletAddress: true, githubId: true },
     });
 
     if (!user?.walletAddress) {
       throw new BadRequestException('User not found or wallet address missing');
+    }
+
+    // Repos with the GitHub App installed are verified on merge, which needs the PR
+    // to be in that repo and authored by the submitter's linked GitHub account.
+    if (bounty.repository.installationId) {
+      if (!user.githubId) {
+        throw new BadRequestException('Link your GitHub account before submitting to this bounty');
+      }
+      const ref = GitHubService.parsePrUrl(dto.prUrl);
+      if (!ref || `${ref.owner}/${ref.repo}` !== bounty.repository.fullName.toLowerCase()) {
+        throw new BadRequestException(`Submit a pull request URL from ${bounty.repository.fullName}`);
+      }
     }
 
     // Check for existing PENDING submission
@@ -352,6 +366,12 @@ export class SubmissionsService {
     }
 
     return updated;
+  }
+
+  /** A merged PR on a bounty with no reward: approve it directly (nothing to pay). */
+  async approveUnpaid(submissionId: string, bounty: Bounty) {
+    if (Number(bounty.amount) > 0) throw new BadRequestException('Paid bounties are approved by payout');
+    return this.finalizeApproval(submissionId, bounty);
   }
 
   /** Called by the chain sync when escrow funds go back to the company. */

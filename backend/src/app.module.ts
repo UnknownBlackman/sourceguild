@@ -15,6 +15,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { CommonModule } from './common/common.module';
 import { EscrowSyncModule } from './escrow-sync/escrow-sync.module';
 import { DisputesModule } from './disputes/disputes.module';
+import { GitHubModule } from './github/github.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { DisputesModule } from './disputes/disputes.module';
     CommonModule,
     EscrowSyncModule,
     DisputesModule,
+    GitHubModule,
   ],
 })
 export class AppModule {}

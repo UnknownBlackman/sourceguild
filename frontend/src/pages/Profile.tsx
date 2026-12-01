@@ -4,6 +4,7 @@ import { ArrowLeft, User, Loader2 } from 'lucide-react';
 import { Button } from '../components/UIComponents';
 import { useWallet } from '../contexts/WalletContext';
 import api from '../services/api';
+import { GitHubConnection } from '../components/GitHubConnection';
 
 const MotionDiv = motion.div as any;
 
@@ -206,6 +207,8 @@ export const Profile: React.FC<ProfileProps> = ({ onBack }) => {
 
         </form>
       </MotionDiv>
+
+      <GitHubConnection />
     </div>
   );
 };

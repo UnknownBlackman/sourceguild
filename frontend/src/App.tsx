@@ -11,6 +11,8 @@ import { Profile } from './pages/Profile';
 import { AdminDisputes } from './pages/AdminDisputes';
 import { Bounty, ViewState } from './types';
 import { WalletProvider } from './contexts/WalletContext';
+import { completeGitHubLinkFromUrl } from './services/github';
+import { GITHUB_LINK_RESULT_KEY } from './components/GitHubConnection';
 
 // Workaround for TypeScript errors with framer-motion props
 const MotionDiv = motion.div as any;
@@ -50,6 +52,13 @@ export default function App() {
     };
 
     window.addEventListener('popstate', handlePopState);
+
+    // Returning from GitHub's OAuth redirect: link the account, then reload so the profile refetches.
+    completeGitHubLinkFromUrl().then((result) => {
+      if (!result) return;
+      sessionStorage.setItem(GITHUB_LINK_RESULT_KEY, JSON.stringify(result));
+      window.location.reload();
+    });
 
     // Initial load
     const params = new URLSearchParams(window.location.search);

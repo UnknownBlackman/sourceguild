@@ -11,6 +11,7 @@ import {BountyEscrow} from "../src/BountyEscrow.sol";
  *   FEE_RECIPIENT         where fees go (defaults to ESCROW_OWNER)
  *   USDC_ADDRESS          allowed token (optional)
  *   USDT_ADDRESS          allowed token (optional)
+ *   RELEASE_AGENT         backend hot wallet allowed to queue auto-releases on PR merge (optional)
  *
  * The deployer must be ESCROW_OWNER for the token allowlist calls below to succeed;
  * otherwise allowlist tokens from the owner account afterwards.
@@ -25,12 +26,14 @@ contract DeployScript is Script {
         address feeRecipient = vm.envOr("FEE_RECIPIENT", owner);
         address usdc = vm.envOr("USDC_ADDRESS", address(0));
         address usdt = vm.envOr("USDT_ADDRESS", address(0));
+        address agent = vm.envOr("RELEASE_AGENT", address(0));
 
         escrow = new BountyEscrow(owner, feeBps, feeRecipient);
 
         if (owner == deployer) {
             if (usdc != address(0)) escrow.setTokenAllowed(usdc, true);
             if (usdt != address(0)) escrow.setTokenAllowed(usdt, true);
+            if (agent != address(0)) escrow.setReleaseAgent(agent);
         }
 
         vm.stopBroadcast();

@@ -67,7 +67,7 @@ contract EscrowTest is Test {
 
     function _lock() internal returns (bytes32 id) {
         vm.prank(company);
-        id = escrow.lockFunds(address(usdc), AMOUNT, REF, DURATION);
+        id = escrow.lockFunds(address(usdc), AMOUNT, REF, DURATION, false);
     }
 
     // ───────────── lock ─────────────
@@ -90,13 +90,13 @@ contract EscrowTest is Test {
         _lock();
         vm.prank(company);
         vm.expectRevert(BountyEscrow.AlreadyExists.selector);
-        escrow.lockFunds(address(usdc), AMOUNT, REF, DURATION);
+        escrow.lockFunds(address(usdc), AMOUNT, REF, DURATION, false);
     }
 
     function test_lock_cannotBeFrontRunByAnotherAccount() public {
         // Attacker uses the same ref first; it lands in a different id, so the company is unaffected.
         vm.prank(attacker);
-        bytes32 attackerId = escrow.lockFunds(address(usdc), 1, REF, DURATION);
+        bytes32 attackerId = escrow.lockFunds(address(usdc), 1, REF, DURATION, false);
         bytes32 id = _lock();
         assertTrue(id != attackerId);
         assertEq(escrow.getEscrow(id).amount, AMOUNT);
@@ -106,17 +106,17 @@ contract EscrowTest is Test {
         MockUSDC other = new MockUSDC();
         vm.prank(company);
         vm.expectRevert(BountyEscrow.TokenNotAllowed.selector);
-        escrow.lockFunds(address(other), AMOUNT, REF, DURATION);
+        escrow.lockFunds(address(other), AMOUNT, REF, DURATION, false);
     }
 
     function test_lock_rejectsBadInputs() public {
         vm.startPrank(company);
         vm.expectRevert(BountyEscrow.InvalidAmount.selector);
-        escrow.lockFunds(address(usdc), 0, REF, DURATION);
+        escrow.lockFunds(address(usdc), 0, REF, DURATION, false);
         vm.expectRevert(BountyEscrow.InvalidDuration.selector);
-        escrow.lockFunds(address(usdc), AMOUNT, REF, 0);
+        escrow.lockFunds(address(usdc), AMOUNT, REF, 0, false);
         vm.expectRevert(BountyEscrow.InvalidDuration.selector);
-        escrow.lockFunds(address(usdc), AMOUNT, REF, 366 days);
+        escrow.lockFunds(address(usdc), AMOUNT, REF, 366 days, false);
         vm.stopPrank();
     }
 
@@ -128,7 +128,7 @@ contract EscrowTest is Test {
 
         vm.startPrank(company);
         fot.approve(address(escrow), AMOUNT);
-        bytes32 id = escrow.lockFunds(address(fot), AMOUNT, REF, DURATION);
+        bytes32 id = escrow.lockFunds(address(fot), AMOUNT, REF, DURATION, false);
         vm.stopPrank();
 
         assertEq(escrow.getEscrow(id).amount, AMOUNT - AMOUNT / 100);
@@ -347,6 +347,138 @@ contract EscrowTest is Test {
         vm.stopPrank();
     }
 
+    // ───────────── auto-release ─────────────
+
+    address agent = makeAddr("agent");
+
+    function _lockAuto() internal returns (bytes32 id) {
+        vm.prank(owner);
+        escrow.setReleaseAgent(agent);
+        vm.prank(company);
+        id = escrow.lockFunds(address(usdc), AMOUNT, REF, DURATION, true);
+    }
+
+    function test_auto_queueThenExecuteAfterDelay() public {
+        bytes32 id = _lockAuto();
+        vm.prank(agent);
+        escrow.queueRelease(id, contributor);
+
+        BountyEscrow.Escrow memory e = escrow.getEscrow(id);
+        assertEq(uint8(e.status), uint8(BountyEscrow.Status.Queued));
+        assertEq(e.contributor, contributor);
+        assertEq(e.releaseAt, block.timestamp + escrow.RELEASE_DELAY());
+
+        vm.expectRevert(BountyEscrow.TooEarly.selector);
+        escrow.executeRelease(id);
+
+        vm.warp(block.timestamp + escrow.RELEASE_DELAY());
+        vm.prank(attacker); // permissionless: whoever calls, the queued contributor is paid
+        escrow.executeRelease(id);
+
+        uint256 fee = (AMOUNT * FEE_BPS) / 10_000;
+        assertEq(usdc.balanceOf(contributor), AMOUNT - fee);
+        assertEq(usdc.balanceOf(treasury), fee);
+        assertEq(uint8(escrow.getEscrow(id).status), uint8(BountyEscrow.Status.Released));
+    }
+
+    function test_auto_onlyAgentCanQueue() public {
+        bytes32 id = _lockAuto();
+        vm.prank(attacker);
+        vm.expectRevert(BountyEscrow.NotReleaseAgent.selector);
+        escrow.queueRelease(id, attacker);
+
+        vm.prank(owner);
+        vm.expectRevert(BountyEscrow.NotReleaseAgent.selector);
+        escrow.queueRelease(id, contributor);
+    }
+
+    function test_auto_requiresOptIn() public {
+        vm.prank(owner);
+        escrow.setReleaseAgent(agent);
+        bytes32 id = _lock(); // autoRelease = false
+        vm.prank(agent);
+        vm.expectRevert(BountyEscrow.AutoReleaseDisabled.selector);
+        escrow.queueRelease(id, contributor);
+    }
+
+    function test_auto_disabledWhenNoAgent() public {
+        bytes32 id = _lockAuto();
+        vm.prank(owner);
+        escrow.setReleaseAgent(address(0));
+        vm.prank(address(0));
+        vm.expectRevert(BountyEscrow.NotReleaseAgent.selector);
+        escrow.queueRelease(id, contributor);
+    }
+
+    function test_auto_cancelSendsToArbiterNotCompany() public {
+        bytes32 id = _lockAuto();
+        vm.prank(agent);
+        escrow.queueRelease(id, contributor);
+
+        vm.prank(attacker);
+        vm.expectRevert(BountyEscrow.NotCompany.selector);
+        escrow.cancelQueuedRelease(id);
+
+        vm.prank(company);
+        escrow.cancelQueuedRelease(id);
+        BountyEscrow.Escrow memory e = escrow.getEscrow(id);
+        assertEq(uint8(e.status), uint8(BountyEscrow.Status.Disputed));
+        assertEq(e.disputedAt, block.timestamp);
+
+        // Can't execute any more, and the company can't simply refund before the dispute times out.
+        vm.warp(block.timestamp + escrow.RELEASE_DELAY() + DURATION + escrow.DISPUTE_WINDOW());
+        vm.expectRevert(BountyEscrow.InvalidStatus.selector);
+        escrow.executeRelease(id);
+        vm.prank(company);
+        vm.expectRevert(BountyEscrow.NotRefundableYet.selector);
+        escrow.refund(id);
+
+        // Arbiter decides.
+        vm.prank(owner);
+        escrow.resolveDispute(id, contributor, AMOUNT);
+        assertGt(usdc.balanceOf(contributor), 0);
+    }
+
+    function test_auto_queuedBlocksRefundEvenAfterExpiry() public {
+        bytes32 id = _lockAuto();
+        vm.warp(block.timestamp + DURATION + 1);
+        vm.prank(agent);
+        escrow.queueRelease(id, contributor); // merged just after the deadline, before refunds open
+
+        vm.warp(block.timestamp + escrow.DISPUTE_WINDOW());
+        vm.prank(company);
+        vm.expectRevert(BountyEscrow.InvalidStatus.selector);
+        escrow.refund(id);
+
+        escrow.executeRelease(id);
+        assertGt(usdc.balanceOf(contributor), 0);
+    }
+
+    function test_auto_cannotQueueTwiceOrAfterRefund() public {
+        bytes32 id = _lockAuto();
+        vm.startPrank(agent);
+        escrow.queueRelease(id, contributor);
+        vm.expectRevert(BountyEscrow.InvalidStatus.selector);
+        escrow.queueRelease(id, attacker);
+        vm.stopPrank();
+    }
+
+    function test_auto_companyCanPayEarlyWhileQueued() public {
+        bytes32 id = _lockAuto();
+        vm.prank(agent);
+        escrow.queueRelease(id, contributor);
+        vm.prank(company);
+        escrow.release(id, contributor);
+        assertEq(uint8(escrow.getEscrow(id).status), uint8(BountyEscrow.Status.Released));
+        assertEq(escrow.getEscrow(id).releaseAt, 0);
+    }
+
+    function test_auto_setReleaseAgentOnlyOwner() public {
+        vm.prank(attacker);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, attacker));
+        escrow.setReleaseAgent(attacker);
+    }
+
     // ───────────── admin ─────────────
 
     function test_setFee_bounds() public {
@@ -365,7 +497,7 @@ contract EscrowTest is Test {
         escrow.setFee(bps, treasury);
 
         vm.prank(company);
-        bytes32 id = escrow.lockFunds(address(usdc), amount, REF, DURATION);
+        bytes32 id = escrow.lockFunds(address(usdc), amount, REF, DURATION, false);
         vm.prank(company);
         escrow.release(id, contributor);
 

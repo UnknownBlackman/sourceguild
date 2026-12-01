@@ -22,6 +22,7 @@ export enum EscrowStatus {
   Disputed = 2,
   Released = 3,
   Refunded = 4,
+  Queued = 5, // auto-release queued after a PR merge; executable after releaseAt
 }
 
 export const ERC20_ABI = [
@@ -64,6 +65,7 @@ export const BOUNTY_ESCROW_ABI = [
       { name: 'amount', type: 'uint256' },
       { name: 'ref', type: 'bytes32' },
       { name: 'duration', type: 'uint256' },
+      { name: 'autoRelease', type: 'bool' },
     ],
     outputs: [{ name: 'id', type: 'bytes32' }],
   },
@@ -112,9 +114,25 @@ export const BOUNTY_ESCROW_ABI = [
           { name: 'contributor', type: 'address' },
           { name: 'disputedAt', type: 'uint64' },
           { name: 'amount', type: 'uint256' },
+          { name: 'autoRelease', type: 'bool' },
+          { name: 'releaseAt', type: 'uint64' },
         ],
       },
     ],
+  },
+  {
+    name: 'cancelQueuedRelease',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [],
+  },
+  {
+    name: 'executeRelease',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [],
   },
   {
     name: 'openDispute',
@@ -209,6 +227,7 @@ export async function approveAndLockFunds(
   currency: Currency,
   bountyId: string,
   durationInDays: number,
+  autoRelease: boolean,
   onApprovalStart?: () => void,
   onApprovalComplete?: (hash: Hex | null) => void,
   onLockStart?: () => void,
@@ -238,7 +257,7 @@ export async function approveAndLockFunds(
     address: BOUNTY_ESCROW_ADDRESS,
     abi: BOUNTY_ESCROW_ABI,
     functionName: 'lockFunds',
-    args: [token, units, bountyRef(bountyId), durationInSeconds],
+    args: [token, units, bountyRef(bountyId), durationInSeconds, autoRelease],
   });
   onLockComplete?.(lockHash);
 
@@ -265,6 +284,29 @@ export async function refundFunds(config: any, bountyId: string): Promise<Hex> {
   });
 }
 
+/**
+ * Veto a queued auto-release. The escrow goes to the platform arbiter, not back to you.
+ * Must be sent from the wallet that funded the bounty.
+ */
+export async function cancelQueuedRelease(config: any, bountyId: string): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'cancelQueuedRelease',
+    args: [connectedEscrowId(config, bountyId)],
+  });
+}
+
+/** Pay out a queued release whose veto window has passed. Anyone can send this. */
+export async function executeQueuedRelease(config: any, escrowIdHex: Hex): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'executeRelease',
+    args: [escrowIdHex],
+  });
+}
+
 export async function extendBountyOnChain(config: any, bountyId: string, additionalDays: number): Promise<Hex> {
   return send(config, {
     address: BOUNTY_ESCROW_ADDRESS,
@@ -285,6 +327,8 @@ export interface EscrowState {
   contributor: Address;
   disputedAt: bigint;
   amount: bigint;
+  autoRelease: boolean;
+  releaseAt: bigint;
 }
 
 export async function readEscrow(config: any, id: Hex): Promise<EscrowState> {

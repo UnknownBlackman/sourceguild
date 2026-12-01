@@ -109,7 +109,7 @@ export class DisputesService {
             creator: { select: { id: true, name: true, walletAddress: true } },
           },
         },
-        submission: { select: { id: true, prUrl: true, description: true, status: true, rejectionReason: true, walletAddress: true } },
+        submission: { select: { id: true, prUrl: true, description: true, status: true, rejectionReason: true, walletAddress: true, mergedAt: true } },
         openedBy: { select: { id: true, name: true, walletAddress: true } },
       },
     });

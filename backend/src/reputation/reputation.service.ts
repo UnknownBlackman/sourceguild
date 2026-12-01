@@ -43,8 +43,10 @@ export class ReputationService {
     bountyAmount: number,
     db: Prisma.TransactionClient = this.prisma,
   ) {
-    const reputation = await db.reputation.findUnique({ where: { userId } });
-    if (!reputation) return;
+    // Profiles that were never set up have no reputation row yet; start one.
+    const reputation =
+      (await db.reputation.findUnique({ where: { userId } })) ??
+      (await db.reputation.create({ data: { userId } }));
 
     const basePoints = this.POINTS.BOUNTY_COMPLETE;
     const bonusPoints = Math.floor(bountyAmount / 100) * this.POINTS.BOUNTY_PER_100_USD;

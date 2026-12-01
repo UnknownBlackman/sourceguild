@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { ExternalLink, Check, X, Clock, User, GitCommit, AlertTriangle, Scale } from 'lucide-react';
+import { ExternalLink, Check, X, Clock, User, GitCommit, AlertTriangle, Scale, GitMerge } from 'lucide-react';
 import { Button, Badge } from './UIComponents';
 import api from '../services/api';
 import { wagmiConfig } from '../contexts/WalletContext';
-import { releaseFunds } from '../services/escrow';
+import { cancelQueuedRelease, executeQueuedRelease, releaseFunds } from '../services/escrow';
 
 interface Submission {
   id: string;
@@ -18,6 +18,8 @@ interface Submission {
   userId?: string;
   user: { id: string; name?: string; walletAddress: string; avatar?: string };
   dispute?: { id: string; status: 'REQUESTED' | 'OPEN' | 'RESOLVED' | 'DISMISSED'; resolution?: string } | null;
+  mergedAt?: string | null;
+  releaseAt?: string | null;
 }
 
 /** Must match BountyEscrow.DISPUTE_WINDOW. */
@@ -36,6 +38,7 @@ interface SubmissionsPanelProps {
   isFunded: boolean;
   bountyStatus: string;
   expiresAt?: string;
+  escrowId?: string;
   currentUserId?: string;
   submissions: Submission[];
   onSubmissionUpdated: () => void;
@@ -43,7 +46,7 @@ interface SubmissionsPanelProps {
 }
 
 export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
-  bountyId, isFunded, bountyStatus, expiresAt, currentUserId, submissions, onSubmissionUpdated, isOwner,
+  bountyId, isFunded, bountyStatus, expiresAt, escrowId, currentUserId, submissions, onSubmissionUpdated, isOwner,
 }) => {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [confirmAccept, setConfirmAccept] = useState<string | null>(null);
@@ -101,6 +104,33 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
     } catch (e: any) {
       const msg = e?.response?.data?.message;
       setError(Array.isArray(msg) ? msg.join(', ') : msg || 'Failed to request a dispute');
+    } finally { setProcessingId(null); }
+  };
+
+  const handleCancelPayout = async (sub: Submission) => {
+    if (!window.confirm(
+      'Cancel this automatic payout? The merged PR goes to an arbiter, who decides how the escrow is split. ' +
+      'Only do this if the merge should not have counted as approval.',
+    )) return;
+    setError(null);
+    try {
+      setProcessingId(sub.id);
+      await cancelQueuedRelease(wagmiConfig, bountyId);
+      setTimeout(onSubmissionUpdated, 15_000); // let the backend sync the event
+    } catch (e: any) {
+      setError(e?.shortMessage || e?.message || 'Failed to cancel payout');
+    } finally { setProcessingId(null); }
+  };
+
+  const handleExecutePayout = async (sub: Submission) => {
+    if (!escrowId) return;
+    setError(null);
+    try {
+      setProcessingId(sub.id);
+      await executeQueuedRelease(wagmiConfig, escrowId as `0x${string}`);
+      setTimeout(onSubmissionUpdated, 15_000);
+    } catch (e: any) {
+      setError(e?.shortMessage || e?.message || 'Failed to release payout');
     } finally { setProcessingId(null); }
   };
 
@@ -204,6 +234,17 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                     Reason: {sub.rejectionReason}
                   </p>
                 )}
+                {sub.mergedAt && (
+                  <p className="t-meta flex items-center gap-1.5" style={{ color: '#10b981' }}>
+                    <GitMerge className="w-3.5 h-3.5 flex-shrink-0" />
+                    PR merged {fmt(sub.mergedAt)}
+                    {sub.releaseAt && sub.status !== 'APPROVED' && (
+                      new Date(sub.releaseAt).getTime() > Date.now()
+                        ? <> · payout releases automatically {fmt(sub.releaseAt)}</>
+                        : <> · payout ready to release</>
+                    )}
+                  </p>
+                )}
                 {sub.dispute && (
                   <p className="t-meta flex items-center gap-1.5" style={{ color: '#f59e0b' }}>
                     <Scale className="w-3.5 h-3.5 flex-shrink-0" />
@@ -212,6 +253,29 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                   </p>
                 )}
               </div>
+
+              {/* Queued auto-release: creator can veto during the window; anyone can execute after */}
+              {sub.releaseAt && sub.status !== 'APPROVED' && (
+                <div className="flex gap-2 pt-4 mt-4 flex-wrap" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                  {new Date(sub.releaseAt).getTime() > Date.now() ? (
+                    isOwner && (
+                      <Button size="sm" variant="outline" onClick={() => handleCancelPayout(sub)}
+                        isLoading={processingId === sub.id} disabled={processingId !== null}
+                        icon={<X className="w-3.5 h-3.5" />}>
+                        Cancel payout (send to arbiter)
+                      </Button>
+                    )
+                  ) : (
+                    (isOwner || (sub.userId ?? sub.user?.id) === currentUserId) && (
+                      <Button size="sm" onClick={() => handleExecutePayout(sub)}
+                        isLoading={processingId === sub.id} disabled={processingId !== null}
+                        icon={<Check className="w-3.5 h-3.5" />}>
+                        Release payout now
+                      </Button>
+                    )
+                  )}
+                </div>
+              )}
 
               {/* Contributor action: escalate to the arbiter */}
               {canDispute(sub) && (
@@ -252,10 +316,13 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                         disabled={processingId !== null} icon={<Check className="w-3.5 h-3.5" />}>
                         Accept
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => handleReject(sub.id)}
-                        disabled={processingId !== null} icon={<X className="w-3.5 h-3.5" />}>
-                        Reject
-                      </Button>
+                      {/* A queued payout is vetoed on-chain (Cancel payout); a DB-only reject wouldn't stop it. */}
+                      {!sub.releaseAt && (
+                        <Button size="sm" variant="outline" onClick={() => handleReject(sub.id)}
+                          disabled={processingId !== null} icon={<X className="w-3.5 h-3.5" />}>
+                          Reject
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

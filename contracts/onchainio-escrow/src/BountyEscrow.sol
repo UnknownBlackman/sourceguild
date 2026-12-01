@@ -21,6 +21,11 @@ import {ReentrancyGuard} from "@openzeppelin/utils/ReentrancyGuard.sol";
  *    company can refund, so the arbiter can never lock funds forever.
  *  - Escrow ids are derived from (company, ref), so nobody can pre-claim or
  *    grief another company's bounty id.
+ *  - Auto-release (opt-in per escrow at lock time): when the contributor's PR is merged,
+ *    the platform's release agent queues the payout. Anyone can execute it after
+ *    RELEASE_DELAY. During the delay the company can cancel, which sends the case to the
+ *    arbiter instead of back to the company. The agent can never touch escrows that did
+ *    not opt in, and can never pay out without that veto window.
  */
 contract BountyEscrow is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -30,7 +35,8 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
         Locked,
         Disputed,
         Released,
-        Refunded
+        Refunded,
+        Queued // auto-release queued by the release agent; executable after releaseAt
     }
 
     struct Escrow {
@@ -42,18 +48,22 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
         address contributor;
         uint64 disputedAt;
         uint256 amount;
+        bool autoRelease; // company allowed the release agent to queue payouts
+        uint64 releaseAt; // when a queued release becomes executable
     }
 
     uint16 public constant MAX_FEE_BPS = 1_000; // 10%
     uint256 public constant MAX_DURATION = 365 days;
     uint256 public constant DISPUTE_WINDOW = 3 days;
     uint256 public constant DISPUTE_TIMEOUT = 30 days;
+    uint256 public constant RELEASE_DELAY = 1 days;
 
     mapping(bytes32 => Escrow) private _escrows;
     mapping(address => bool) public allowedTokens;
 
     uint16 public feeBps;
     address public feeRecipient;
+    address public releaseAgent;
 
     event FundsLocked(
         bytes32 indexed id,
@@ -61,7 +71,8 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
         address indexed company,
         address token,
         uint256 amount,
-        uint256 expiresAt
+        uint256 expiresAt,
+        bool autoRelease
     );
     event FundsReleased(bytes32 indexed id, address indexed contributor, uint256 payout, uint256 fee);
     event FundsRefunded(bytes32 indexed id, address indexed company, uint256 amount);
@@ -70,6 +81,9 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
     event DisputeResolved(
         bytes32 indexed id, address indexed contributor, uint256 contributorPayout, uint256 companyRefund, uint256 fee
     );
+    event ReleaseQueued(bytes32 indexed id, address indexed contributor, uint256 releaseAt);
+    event ReleaseCancelled(bytes32 indexed id, address indexed contributor);
+    event ReleaseAgentUpdated(address releaseAgent);
     event TokenAllowed(address indexed token, bool allowed);
     event FeeUpdated(uint16 feeBps, address feeRecipient);
 
@@ -83,6 +97,9 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
     error NotRefundableYet();
     error DisputeWindowClosed();
     error FeeTooHigh();
+    error NotReleaseAgent();
+    error AutoReleaseDisabled();
+    error TooEarly();
 
     constructor(address initialOwner, uint16 initialFeeBps, address initialFeeRecipient) Ownable(initialOwner) {
         _setFee(initialFeeBps, initialFeeRecipient);
@@ -105,8 +122,9 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
      * @notice Lock `amount` of `token` for a bounty. Caller becomes the bounty's company.
      * @param ref Off-chain bounty reference; the escrow id is escrowId(msg.sender, ref).
      * @param duration Seconds until the bounty expires.
+     * @param autoRelease Allow the release agent to queue a payout when the contributor's PR is merged.
      */
-    function lockFunds(address token, uint256 amount, bytes32 ref, uint256 duration)
+    function lockFunds(address token, uint256 amount, bytes32 ref, uint256 duration, bool autoRelease)
         external
         nonReentrant
         returns (bytes32 id)
@@ -132,25 +150,60 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
         e.company = msg.sender;
         e.expiresAt = expiresAt;
         e.amount = received;
+        e.autoRelease = autoRelease;
 
-        emit FundsLocked(id, ref, msg.sender, token, received, expiresAt);
+        emit FundsLocked(id, ref, msg.sender, token, received, expiresAt, autoRelease);
     }
 
-    /// @notice Approve `contributor` and pay them in one step. Allowed while locked or disputed.
+    /// @notice Approve `contributor` and pay them in one step. Allowed while locked, queued or disputed.
     function release(bytes32 id, address contributor) external nonReentrant {
         Escrow storage e = _escrows[id];
         if (msg.sender != e.company) revert NotCompany();
-        if (e.status != Status.Locked && e.status != Status.Disputed) revert InvalidStatus();
+        if (e.status != Status.Locked && e.status != Status.Disputed && e.status != Status.Queued) {
+            revert InvalidStatus();
+        }
+        if (contributor == address(0) || contributor == e.company) revert InvalidRecipient();
+        _payOut(id, e, contributor);
+    }
+
+    /// @notice Cancel a queued auto-release. The escrow goes to the arbiter, not back to the company.
+    function cancelQueuedRelease(bytes32 id) external {
+        Escrow storage e = _escrows[id];
+        if (msg.sender != e.company) revert NotCompany();
+        if (e.status != Status.Queued) revert InvalidStatus();
+
+        e.status = Status.Disputed;
+        e.disputedAt = uint64(block.timestamp);
+        e.releaseAt = 0;
+
+        emit ReleaseCancelled(id, e.contributor);
+        emit DisputeOpened(id);
+    }
+
+    // ─────────────────────────── auto-release ───────────────────────────
+
+    /// @notice Queue a payout after the contributor's PR was merged. Only for escrows that opted in.
+    function queueRelease(bytes32 id, address contributor) external {
+        if (msg.sender != releaseAgent || releaseAgent == address(0)) revert NotReleaseAgent();
+        Escrow storage e = _escrows[id];
+        if (e.status != Status.Locked) revert InvalidStatus();
+        if (!e.autoRelease) revert AutoReleaseDisabled();
         if (contributor == address(0) || contributor == e.company) revert InvalidRecipient();
 
-        e.status = Status.Released;
+        uint64 releaseAt = uint64(block.timestamp + RELEASE_DELAY);
+        e.status = Status.Queued;
         e.contributor = contributor;
+        e.releaseAt = releaseAt;
 
-        (uint256 payout, uint256 fee) = _split(e.amount, e.feeBps);
-        _payFee(e.token, fee);
-        IERC20(e.token).safeTransfer(contributor, payout);
+        emit ReleaseQueued(id, contributor, releaseAt);
+    }
 
-        emit FundsReleased(id, contributor, payout, fee);
+    /// @notice Pay a queued release once its veto window has passed. Callable by anyone.
+    function executeRelease(bytes32 id) external nonReentrant {
+        Escrow storage e = _escrows[id];
+        if (e.status != Status.Queued) revert InvalidStatus();
+        if (block.timestamp < e.releaseAt) revert TooEarly();
+        _payOut(id, e, e.contributor);
     }
 
     /// @notice Reclaim funds after expiry + DISPUTE_WINDOW, or after a dispute times out.
@@ -234,6 +287,12 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
         emit TokenAllowed(token, allowed);
     }
 
+    /// @notice The account allowed to queue auto-releases. address(0) disables auto-release.
+    function setReleaseAgent(address agent) external onlyOwner {
+        releaseAgent = agent;
+        emit ReleaseAgentUpdated(agent);
+    }
+
     /// @notice Applies to escrows locked after this call only.
     function setFee(uint16 newFeeBps, address newFeeRecipient) external onlyOwner {
         _setFee(newFeeBps, newFeeRecipient);
@@ -248,6 +307,18 @@ contract BountyEscrow is Ownable2Step, ReentrancyGuard {
         feeBps = newFeeBps;
         feeRecipient = newFeeRecipient;
         emit FeeUpdated(newFeeBps, newFeeRecipient);
+    }
+
+    function _payOut(bytes32 id, Escrow storage e, address contributor) internal {
+        e.status = Status.Released;
+        e.contributor = contributor;
+        e.releaseAt = 0;
+
+        (uint256 payout, uint256 fee) = _split(e.amount, e.feeBps);
+        _payFee(e.token, fee);
+        IERC20(e.token).safeTransfer(contributor, payout);
+
+        emit FundsReleased(id, contributor, payout, fee);
     }
 
     function _split(uint256 gross, uint16 bps) internal pure returns (uint256 payout, uint256 fee) {
