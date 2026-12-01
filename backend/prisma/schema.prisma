@@ -116,30 +116,33 @@ model Repository {
 
 // ============ BOUNTIES ============
 model Bounty {
-  id             String       @id @default(uuid())
-  repositoryId   String
-  title          String
-  description    String
-  amount         Decimal      @db.Decimal(20, 6)
-  currency       Currency     @default(USDC)
-  difficulty     Difficulty?
-  tags           String[]
-  skills         String[]
-  requirements   String[]     @default([])
-  isGoodFirst    Boolean      @default(false)
-  status         BountyStatus @default(OPEN)
-  githubIssueId  Int?
-  githubIssueUrl String?
-  protocolUrl    String?
-  claimedById    String?
-  claimedAt      DateTime?
-  expiresAt      DateTime?
-  escrowTxHash   String?
-  escrowId       String?      @unique // bytes32 id in BountyEscrow, set once funding is verified on-chain
-  disputedAt     DateTime? // set while an on-chain dispute is open
-  autoRelease    Boolean      @default(false) // escrow lets the release agent pay on PR merge (mirrors chain)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id                String       @id @default(uuid())
+  repositoryId      String
+  title             String
+  description       String
+  amount            Decimal      @db.Decimal(20, 6)
+  currency          Currency     @default(USDC)
+  difficulty        Difficulty?
+  tags              String[]
+  skills            String[]
+  requirements      String[]     @default([])
+  isGoodFirst       Boolean      @default(false)
+  status            BountyStatus @default(OPEN)
+  kind              BountyKind   @default(CODE)
+  githubIssueId     Int?
+  githubIssueUrl    String?
+  githubIssueNumber Int? // set server-side from the GitHub App, used to comment on the issue
+  durationDays      Int? // drafts (e.g. from a /bounty comment): duration to use when funded
+  protocolUrl       String?
+  claimedById       String?
+  claimedAt         DateTime?
+  expiresAt         DateTime?
+  escrowTxHash      String?
+  escrowId          String?      @unique // bytes32 id in BountyEscrow, set once funding is verified on-chain
+  disputedAt        DateTime? // set while an on-chain dispute is open
+  autoRelease       Boolean      @default(false) // escrow lets the release agent pay on PR merge (mirrors chain)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   repository  Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   creator     User?        @relation("CreatedBounties", fields: [creatorId], references: [id])
@@ -157,6 +160,18 @@ enum Currency {
   USDT
 }
 
+/// What kind of work; drives discovery filters and the submission form.
+/// Verification depends on the repo: bounties on a GitHub-connected repo are verified by PR merge,
+/// everything else by the creator reviewing a link to the deliverable.
+enum BountyKind {
+  CODE
+  DOCS
+  DESIGN
+  CONTENT
+  AUDIT
+  OTHER
+}
+
 enum Difficulty {
   EASY
   MEDIUM
@@ -164,6 +179,7 @@ enum Difficulty {
 }
 
 enum BountyStatus {
+  DRAFT // created from a GitHub /bounty comment; not listed until funded
   OPEN
   COMPLETED
   CANCELLED
@@ -177,6 +193,7 @@ model Submission {
   userId          String
   prUrl           String?
   commitHash      String?
+  deliverableUrl  String? // non-PR work: Figma, docs site, article…
   walletAddress   String
   description     String
   status          SubmissionStatus @default(PENDING)

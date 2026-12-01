@@ -5,6 +5,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SubmissionsService } from '../submissions/submissions.service';
 import { GitHubService } from './github.service';
 import { AutoReleaseService } from './auto-release.service';
+import { IssueBountyService } from './issue-bounty.service';
 
 /** The subset of GitHub webhook payloads we rely on. */
 interface RepoPayload {
@@ -29,6 +30,7 @@ export class GitHubWebhookService {
     private notifications: NotificationsService,
     private submissions: SubmissionsService,
     private autoRelease: AutoReleaseService,
+    private issueBounties: IssueBountyService,
   ) {}
 
   async handle(event: string, payload: any): Promise<string> {
@@ -41,6 +43,8 @@ export class GitHubWebhookService {
         return this.onInstallationRepositories(payload);
       case 'pull_request':
         return this.onPullRequest(payload);
+      case 'issue_comment':
+        return this.issueBounties.onIssueComment(payload);
       default:
         return `ignored ${event}`;
     }

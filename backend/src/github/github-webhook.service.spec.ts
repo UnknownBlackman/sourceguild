@@ -48,8 +48,9 @@ function setup(subs: any[]) {
   const notifications: any = { create: jest.fn() };
   const submissions: any = { approveUnpaid: jest.fn() };
   const autoRelease: any = { queue: jest.fn() };
+  const issueBounties: any = { onIssueComment: jest.fn() };
   return {
-    service: new GitHubWebhookService(prisma, notifications, submissions, autoRelease),
+    service: new GitHubWebhookService(prisma, notifications, submissions, autoRelease, issueBounties),
     prisma, notifications, submissions, autoRelease,
   };
 }

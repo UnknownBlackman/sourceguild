@@ -18,6 +18,7 @@ function setup(bounty: any) {
     bounty: {
       findUnique: jest.fn().mockResolvedValue(bounty),
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     dispute: { updateMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
   };
@@ -25,11 +26,13 @@ function setup(bounty: any) {
   const blockchain: any = { tokenAddress: jest.fn().mockReturnValue(USDC) };
   const submissions: any = { recordRelease: jest.fn(), recordRefund: jest.fn() };
   const notifications: any = { create: jest.fn() };
+  const issueBounties: any = { announceFunded: jest.fn(), announcePaid: jest.fn() };
   return {
-    handler: new EscrowEventHandler(prisma, blockchain, submissions, notifications),
+    handler: new EscrowEventHandler(prisma, blockchain, submissions, notifications, issueBounties),
     prisma,
     submissions,
     notifications,
+    issueBounties,
   };
 }
 
@@ -52,26 +55,42 @@ const locked = (over: any = {}) =>
 
 describe('EscrowEventHandler', () => {
   describe('FundsLocked', () => {
-    it("links the creator's lock to the bounty", async () => {
-      const { handler, prisma } = setup(baseBounty);
+    it("links the creator's lock to the bounty and announces it once", async () => {
+      const { handler, prisma, issueBounties } = setup(baseBounty);
       await handler.handle(locked());
-      expect(prisma.bounty.update).toHaveBeenCalledWith({
-        where: { id: BOUNTY_UUID },
-        data: { escrowId: ID, escrowTxHash: TX, expiresAt: new Date(1_900_000_000_000) },
+      expect(prisma.bounty.updateMany).toHaveBeenCalledWith({
+        where: { id: BOUNTY_UUID, escrowId: null },
+        data: { escrowId: ID, escrowTxHash: TX, expiresAt: new Date(1_900_000_000_000), autoRelease: undefined },
       });
+      expect(issueBounties.announceFunded).toHaveBeenCalledTimes(1);
+    });
+
+    it('publishes a DRAFT bounty when it is funded', async () => {
+      const { handler, prisma } = setup({ ...baseBounty, status: BountyStatus.DRAFT });
+      await handler.handle(locked({ autoRelease: true }));
+      expect(prisma.bounty.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: BountyStatus.OPEN, autoRelease: true }) }),
+      );
+    });
+
+    it('does not re-announce when the funding was already linked', async () => {
+      const { handler, prisma, issueBounties } = setup({ ...baseBounty, escrowId: ID });
+      prisma.bounty.updateMany.mockResolvedValueOnce({ count: 0 });
+      await handler.handle(locked());
+      expect(issueBounties.announceFunded).not.toHaveBeenCalled();
     });
 
     it('ignores a lock by someone other than the creator', async () => {
       const { handler, prisma } = setup(baseBounty);
       await handler.handle(locked({ company: '0x00000000000000000000000000000000000000ee' }));
-      expect(prisma.bounty.update).not.toHaveBeenCalled();
+      expect(prisma.bounty.updateMany).not.toHaveBeenCalled();
     });
 
     it('ignores the wrong token or too little money', async () => {
       const { handler, prisma } = setup(baseBounty);
       await handler.handle(locked({ token: '0x00000000000000000000000000000000000000bb' }));
       await handler.handle(locked({ amount: 99_999_999n }));
-      expect(prisma.bounty.update).not.toHaveBeenCalled();
+      expect(prisma.bounty.updateMany).not.toHaveBeenCalled();
     });
 
     it('ignores refs that are not bounty ids', async () => {
@@ -81,11 +100,20 @@ describe('EscrowEventHandler', () => {
     });
   });
 
-  it('FundsReleased records the payout against the bounty', async () => {
+  it('FundsReleased records the payout and announces it on the issue once', async () => {
     const funded = { ...baseBounty, escrowId: ID };
-    const { handler, submissions } = setup(funded);
+    const { handler, prisma, submissions, issueBounties } = setup(funded);
+    prisma.bounty.findUnique
+      .mockResolvedValueOnce(funded)
+      .mockResolvedValueOnce({ ...funded, status: BountyStatus.COMPLETED });
     await handler.handle(ev('FundsReleased', { id: ID, contributor: COMPANY, payout: 97n, fee: 3n }));
     expect(submissions.recordRelease).toHaveBeenCalledWith(funded, COMPANY, { payout: 97n, fee: 3n, txHash: TX });
+    expect(issueBounties.announcePaid).toHaveBeenCalledTimes(1);
+
+    // Replay: bounty already COMPLETED before the event → no second comment.
+    prisma.bounty.findUnique.mockResolvedValue({ ...funded, status: BountyStatus.COMPLETED });
+    await handler.handle(ev('FundsReleased', { id: ID, contributor: COMPANY, payout: 97n, fee: 3n }));
+    expect(issueBounties.announcePaid).toHaveBeenCalledTimes(1);
   });
 
   it('FundsRefunded closes the bounty', async () => {

@@ -1,3 +1,24 @@
+export type BountyKind = 'CODE' | 'DOCS' | 'DESIGN' | 'CONTENT' | 'AUDIT' | 'OTHER';
+
+export const KIND_LABEL: Record<BountyKind, string> = {
+  CODE: 'Code',
+  DOCS: 'Docs',
+  DESIGN: 'Design',
+  CONTENT: 'Content',
+  AUDIT: 'Audit',
+  OTHER: 'Other',
+};
+
+/** Placeholder for the "link to your work" field, by kind. */
+export const DELIVERABLE_HINT: Record<BountyKind, string> = {
+  CODE: 'https://github.com/org/repo/pull/123',
+  DOCS: 'https://github.com/org/repo/pull/123 or a link to the published page',
+  DESIGN: 'https://www.figma.com/file/…',
+  CONTENT: 'https://mirror.xyz/… or a Google Doc',
+  AUDIT: 'Link to your report (PDF, Gist, Notion…)',
+  OTHER: 'https://…',
+};
+
 // Backend API Types
 export interface Bounty {
   id: string;
@@ -19,7 +40,10 @@ export interface Bounty {
   };
   amount: number;
   currency: 'USDC' | 'USDT';
-  status: 'OPEN' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
+  status: 'DRAFT' | 'OPEN' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
+  kind?: BountyKind;
+  githubIssueNumber?: number;
+  durationDays?: number;
   // review: How is this difficulty enum even used?
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
   tags: string[];
@@ -50,6 +74,7 @@ export interface Submission {
   bountyId: string;
   userId: string;
   prUrl: string;
+  deliverableUrl?: string | null;
   commitHash?: string;
   walletAddress: string;
   description: string;

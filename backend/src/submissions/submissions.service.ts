@@ -91,6 +91,9 @@ export class SubmissionsService {
       if (!ref || `${ref.owner}/${ref.repo}` !== bounty.repository.fullName.toLowerCase()) {
         throw new BadRequestException(`Submit a pull request URL from ${bounty.repository.fullName}`);
       }
+    } else if (!dto.prUrl && !dto.deliverableUrl) {
+      // Design, content, docs outside a repo…: the creator reviews whatever this links to.
+      throw new BadRequestException('Add a link to your work (a pull request or the deliverable itself)');
     }
 
     // Check for existing PENDING submission
@@ -124,6 +127,7 @@ export class SubmissionsService {
         bountyId: dto.bountyId,
         userId,
         prUrl: dto.prUrl,
+        deliverableUrl: dto.deliverableUrl,
         commitHash: dto.commitHash,
         walletAddress: user.walletAddress,
         description: dto.description,

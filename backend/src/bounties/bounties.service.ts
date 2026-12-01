@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Bounty, BountyStatus } from '@prisma/client';
 import { BlockchainService, EscrowStatus } from '../blockchain/blockchain.service';
 import { GitHubService } from '../github/github.service';
+import { IssueBountyService } from '../github/issue-bounty.service';
 import { CreateBountyDto } from './dto/create-bounty.dto';
 import { FilterBountiesDto } from './dto/filter-bounties.dto';
 
@@ -12,6 +13,7 @@ export class BountiesService {
     private prisma: PrismaService,
     private blockchain: BlockchainService,
     private github: GitHubService,
+    private issueBounties: IssueBountyService,
   ) {}
 
   /**
@@ -88,9 +90,18 @@ export class BountiesService {
       await this.assertCanPostOnRepo(repositoryId, userId);
     }
 
+    // Link a GitHub issue: looked up server-side so the id/url can't be spoofed.
+    const { githubIssueNumber, ...fields } = data;
+    let issueFields = {};
+    if (githubIssueNumber) {
+      const repo = await this.prisma.repository.findUniqueOrThrow({ where: { id: repositoryId } });
+      issueFields = await this.issueBounties.issueFieldsFor(repo, githubIssueNumber);
+    }
+
     return this.prisma.bounty.create({
       data: {
-        ...data,
+        ...fields,
+        ...issueFields,
         repositoryId,
         creatorId: userId,
         status: BountyStatus.OPEN,
@@ -107,7 +118,7 @@ export class BountiesService {
   }
 
   async findAll(filters: FilterBountiesDto) {
-    const { tags, skills, difficulty, isGoodFirst, status, page = 1, limit = 20 } = filters;
+    const { tags, skills, difficulty, isGoodFirst, status, kind, page = 1, limit = 20 } = filters;
     // review: If page is set to 1, then will skip not always be 0?
     const skip = (page - 1) * limit;
 
@@ -123,6 +134,10 @@ export class BountiesService {
 
     if (difficulty) {
       where.difficulty = difficulty;
+    }
+
+    if (kind?.length) {
+      where.kind = { in: kind };
     }
 
     if (isGoodFirst !== undefined) {
@@ -270,6 +285,9 @@ export class BountiesService {
     if (bounty.escrowId && (data.amount !== undefined || data.currency !== undefined)) {
       throw new BadRequestException('Cannot change the reward of a funded bounty');
     }
+    // The linked issue is verified at creation and can't be swapped afterwards.
+    const { githubIssueNumber: _issue, repositoryId: _repo, ...data_ } = data;
+    data = data_;
 
     return this.prisma.bounty.update({
       where: { id },
@@ -315,21 +333,26 @@ export class BountiesService {
       throw new BadRequestException('Escrow holds less than the bounty amount');
     }
 
-    return this.prisma.bounty.update({
-      where: { id },
-      // The chain is the source of truth for the deadline.
+    // Conditional on escrowId still being empty: the chain sync may link it concurrently,
+    // and only whichever path wins announces it on the GitHub issue.
+    const { count } = await this.prisma.bounty.updateMany({
+      where: { id, escrowId: null },
       data: {
         escrowTxHash,
         escrowId,
+        // The chain is the source of truth for the deadline.
         expiresAt: new Date(Number(escrow.expiresAt) * 1000),
         autoRelease: escrow.autoRelease,
-      },
-      include: {
-        repository: {
-          include: { organization: true },
-        },
+        // A draft (e.g. from a GitHub /bounty comment) goes live once funded.
+        ...(bounty.status === BountyStatus.DRAFT && { status: BountyStatus.OPEN }),
       },
     });
+    const updated = await this.prisma.bounty.findUniqueOrThrow({
+      where: { id },
+      include: { repository: { include: { organization: true } } },
+    });
+    if (count > 0) await this.issueBounties.announceFunded(updated);
+    return updated;
   }
 
   async delete(id: string, userId: string) {

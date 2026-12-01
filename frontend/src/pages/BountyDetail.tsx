@@ -7,7 +7,8 @@ import { SubmitWorkModal } from '../components/SubmitWorkModal';
 import { SubmissionsPanel } from '../components/SubmissionsPanel';
 import { useWallet, wagmiConfig } from '../contexts/WalletContext';
 import api from '../services/api';
-import { refundFunds, extendBountyOnChain } from '../services/escrow';
+import { refundFunds, extendBountyOnChain, approveAndLockFunds, type Currency } from '../services/escrow';
+import { KIND_LABEL } from '../types';
 
 const MotionDiv = motion.div as any;
 
@@ -37,6 +38,10 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
   const [isExtending, setIsExtending] = useState(false);
   const [extendDays, setExtendDays] = useState('7');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [fundDays, setFundDays] = useState(String(bounty.durationDays ?? 14));
+  const [fundAutoRelease, setFundAutoRelease] = useState(true);
+  const [isFunding, setIsFunding] = useState(false);
+  const [fundError, setFundError] = useState<string | null>(null);
 
   const fetchSubmissions = async () => {
     try {
@@ -58,13 +63,50 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
   const rewardToken = (bounty as any).rewardToken || bounty.currency || 'USDC';
   const usdValue = (bounty as any).usdValue || bounty.amount || 0;
   const difficulty = bounty.difficulty || 'Intermediate';
-  const daysLeft = (bounty as any).daysLeft ?? 7;
+  const daysLeft = bounty.expiresAt
+    ? Math.max(0, Math.ceil((new Date(bounty.expiresAt).getTime() - Date.now()) / 86_400_000))
+    : (bounty as any).daysLeft ?? 0;
   const hasLockedFunds = !!bounty.escrowId;
   // The contract keeps funds claimable for DISPUTE_WINDOW (3 days) after expiry before refunds open.
   const refundOpensAt = bounty.expiresAt ? new Date(bounty.expiresAt).getTime() + 3 * 24 * 60 * 60 * 1000 : Infinity;
   const canRefund = isOwner && hasLockedFunds && !isCompleted && bounty.status !== 'CANCELLED' && Date.now() >= refundOpensAt;
   const canExtend = isOwner && hasLockedFunds && !isCompleted && bounty.status !== 'CANCELLED';
   const hue = protocol.split('').reduce((a: number, c: string) => a + c.charCodeAt(0), 0) % 360;
+
+  const isDraft = bounty.status === 'DRAFT';
+  const repoConnected = !!(bounty.repository as any)?.installationId;
+
+  // How this bounty is actually verified and paid, so contributors know what "done" means.
+  const acceptanceCriteria = repoConnected
+    ? [
+        `Pull request to ${bounty.repository?.fullName} merged into the default branch by a maintainer`,
+        'The PR is opened from your linked GitHub account',
+        bounty.autoRelease
+          ? 'Payment is released automatically 24 hours after the merge'
+          : 'The bounty creator releases payment after the merge',
+      ]
+    : bounty.kind && !['CODE', 'DOCS'].includes(bounty.kind)
+      ? ['Submit a link the bounty creator can open', 'The creator reviews the deliverable against the requirements', 'Payment is released when the creator approves it']
+      : ['Submit a pull request link', 'The bounty creator reviews it against the requirements', 'Payment is released when the creator approves it'];
+
+  // Drafts (e.g. from a /bounty comment on GitHub) go live once the creator funds them.
+  const handleFund = async () => {
+    const days = parseInt(fundDays);
+    if (!days || days < 1 || days > 365) { setFundError('Duration must be 1–365 days'); return; }
+    setIsFunding(true);
+    setFundError(null);
+    try {
+      const { lockHash } = await approveAndLockFunds(
+        wagmiConfig, Number(bounty.amount), bounty.currency as Currency, bounty.id, days,
+        repoConnected && fundAutoRelease,
+      );
+      // The chain sync links the funding too, so a failure here is retried by the backend.
+      await api.bounties.updateEscrow(bounty.id, lockHash).catch(() => {});
+      window.location.assign(`?bounty=${bounty.id}`);
+    } catch (e: any) {
+      setFundError(e?.shortMessage || e?.message || 'Funding failed');
+    } finally { setIsFunding(false); }
+  };
 
   const handleRefund = async () => {
     if (!bounty.id) return;
@@ -128,6 +170,8 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
                   <h1 className="t-page-title">{bounty.title}</h1>
                   {isCompleted && <Badge type="success">Completed</Badge>}
+                  {isDraft && <Badge type="warning">Draft · not funded</Badge>}
+                  {bounty.kind && <Badge type="blue">{KIND_LABEL[bounty.kind]}</Badge>}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="t-meta">{protocol}</span>
@@ -141,6 +185,16 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
                         style={{ color: '#7c3aed' }}
                       >
                         View Protocol <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </>
+                  )}
+                  {bounty.githubIssueUrl && (
+                    <>
+                      <span className="t-meta">·</span>
+                      <a href={bounty.githubIssueUrl} target="_blank" rel="noopener noreferrer"
+                        className="t-meta flex items-center gap-1 hover:text-violet-400 transition-colors"
+                        style={{ color: '#7c3aed' }}>
+                        GitHub issue #{bounty.githubIssueNumber} <ExternalLink className="w-3 h-3" />
                       </a>
                     </>
                   )}
@@ -178,7 +232,7 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
               <section>
                 <h2 className="t-section-title mb-3">Acceptance Criteria</h2>
                 <ul className="space-y-2">
-                  {['Pull Request merged into main branch', 'Passing CI/CD pipeline', 'Sign-off from protocol engineering lead'].map((c, i) => (
+                  {acceptanceCriteria.map((c, i) => (
                     <li key={i} className="flex items-start gap-3">
                       <span className="mt-2 w-1.5 h-1.5 rounded-full flex-shrink-0 bg-emerald-500" />
                       <span className="t-body">{c}</span>
@@ -226,7 +280,31 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
 
             {/* Actions */}
             <div className="space-y-2 mb-5">
-              {isCompleted ? (
+              {isDraft ? (
+                isOwner ? (
+                  <div className="space-y-3">
+                    <p className="t-body-sm">Fund this bounty to publish it. The reward is locked in escrow until you approve work.</p>
+                    <label className="block">
+                      <span className="t-meta">Duration (days)</span>
+                      <input type="number" min="1" max="365" value={fundDays} onChange={(e) => setFundDays(e.target.value)}
+                        className={fieldCls + ' mt-1'} />
+                    </label>
+                    {repoConnected && (
+                      <label className="flex items-start gap-2 cursor-pointer">
+                        <input type="checkbox" checked={fundAutoRelease} onChange={(e) => setFundAutoRelease(e.target.checked)}
+                          className="mt-1 accent-violet-500" />
+                        <span className="t-meta">Pay automatically when the PR is merged (24h window to cancel)</span>
+                      </label>
+                    )}
+                    <Button className="w-full" onClick={handleFund} isLoading={isFunding}>
+                      Fund {rewardAmount} {rewardToken}
+                    </Button>
+                    {fundError && <p className="t-meta" style={{ color: '#ef4444' }}>{fundError}</p>}
+                  </div>
+                ) : (
+                  <p className="t-body-sm text-center py-2">Waiting for the maintainer to fund this bounty.</p>
+                )
+              ) : isCompleted ? (
                 <div className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl"
                   style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.18)' }}>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -273,7 +351,9 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
             <MetaRow icon={<Target className="w-3.5 h-3.5" />} label="Difficulty"
               value={<Badge type={difficulty === 'Expert' || difficulty === 'HARD' ? 'warning' : 'default'}>{difficulty}</Badge>} />
             <MetaRow icon={<Calendar className="w-3.5 h-3.5" />} label="Deadline"
-              value={<span className="t-body-sm font-medium" style={{ color: '#f0f0f8' }}>{daysLeft} days left</span>} />
+              value={<span className="t-body-sm font-medium" style={{ color: '#f0f0f8' }}>
+                {isDraft ? 'Starts when funded' : bounty.expiresAt ? `${daysLeft} days left` : 'None'}
+              </span>} />
             <MetaRow icon={<Shield className="w-3.5 h-3.5" />} label="Type"
               value={<span className="t-body-sm font-medium" style={{ color: '#f0f0f8' }}>Contest</span>} />
           </MotionDiv>
@@ -282,6 +362,7 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
 
       <SubmitWorkModal bountyId={bounty.id} bountyTitle={bounty.title}
         githubRepo={(bounty.repository as any)?.installationId ? bounty.repository?.fullName : undefined}
+        kind={bounty.kind}
         isOpen={showSubmitModal} onClose={() => setShowSubmitModal(false)} onSuccess={fetchSubmissions} />
     </div>
   );

@@ -2,12 +2,27 @@ import { BadRequestException, Injectable, ServiceUnavailableException } from '@n
 import { ConfigService } from '@nestjs/config';
 import { createHmac, createSign, timingSafeEqual } from 'crypto';
 
-const API = 'https://api.github.com';
-
 export interface PrRef {
   owner: string;
   repo: string;
   number: number;
+}
+
+export interface GitHubIssue {
+  id: number;
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  state: 'open' | 'closed';
+  pull_request?: unknown;
+  labels?: { name: string }[];
+}
+
+export interface BountyCommand {
+  amount: number;
+  currency: 'USDC' | 'USDT';
+  days?: number;
 }
 
 /**
@@ -18,6 +33,7 @@ export interface PrRef {
  *   GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY (PEM; "\n" escapes allowed)
  *   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET   (the App's OAuth credentials)
  *   GITHUB_WEBHOOK_SECRET
+ *   GITHUB_API_URL  (optional; defaults to https://api.github.com, set for GitHub Enterprise)
  */
 @Injectable()
 export class GitHubService {
@@ -25,6 +41,25 @@ export class GitHubService {
 
   constructor(private config: ConfigService) {}
 
+  private get api(): string {
+    return (this.config.get<string>('GITHUB_API_URL') || 'https://api.github.com').replace(/\/$/, '');
+  }
+
+  /**
+   * Parses a `/bounty <amount> [USDC|USDT] [<n>d]` command from an issue comment, e.g.
+   * "/bounty 250", "/bounty $1,500 usdt 14d". Returns null if the comment has no valid command.
+   */
+  static parseBountyCommand(text: string | null | undefined): BountyCommand | null {
+    const line = text?.split(/\r?\n/).map((l) => l.trim()).find((l) => /^\/bounty\b/i.test(l));
+    if (!line) return null;
+    const m = line.match(/^\/bounty\s+\$?([\d,]+(?:\.\d{1,6})?)(?:\s+(usdc|usdt))?(?:\s+(\d{1,3})\s*d(?:ays?)?)?\s*$/i);
+    if (!m) return null;
+    const amount = Number(m[1].replace(/,/g, ''));
+    const days = m[3] ? Number(m[3]) : undefined;
+    if (!(amount > 0) || amount > 1_000_000_000) return null;
+    if (days !== undefined && (days < 1 || days > 365)) return null;
+    return { amount, currency: (m[2]?.toUpperCase() as 'USDC' | 'USDT') ?? 'USDC', days };
+  }
   /** Parses https://github.com/<owner>/<repo>/pull/<n>[/files|/commits|…][?…][#…]. */
   static parsePrUrl(url: string | null | undefined): PrRef | null {
     if (!url) return null;
@@ -72,9 +107,30 @@ export class GitHubService {
       );
       return res.role_name ?? res.permission;
     } catch (e: any) {
-      if (e?.status === 404) return 'none';
+      if (e?.githubStatus === 404) return 'none';
       throw e;
     }
+  }
+
+  async getIssue(installationId: number, fullName: string, number: number): Promise<GitHubIssue> {
+    const token = await this.installationToken(installationId);
+    return this.request<GitHubIssue>(`/repos/${fullName}/issues/${number}`, token);
+  }
+
+  /** Open issues (not PRs), most recently updated first. */
+  async listOpenIssues(installationId: number, fullName: string): Promise<GitHubIssue[]> {
+    const token = await this.installationToken(installationId);
+    const items = await this.request<GitHubIssue[]>(
+      `/repos/${fullName}/issues?state=open&sort=updated&per_page=50`,
+      token,
+    );
+    return items.filter((i) => !i.pull_request);
+  }
+
+  /** Posts as the App's bot account. Requires the App's "Issues: write" permission. */
+  async commentOnIssue(installationId: number, fullName: string, number: number, body: string): Promise<void> {
+    const token = await this.installationToken(installationId);
+    await this.request(`/repos/${fullName}/issues/${number}/comments`, token, { method: 'POST', body: { body } });
   }
 
   static canMerge(permission: string): boolean {
@@ -85,7 +141,7 @@ export class GitHubService {
     const cached = this.tokenCache.get(installationId);
     if (cached && cached.expiresAt - 60_000 > Date.now()) return cached.token;
 
-    const res = await fetch(`${API}/app/installations/${installationId}/access_tokens`, {
+    const res = await fetch(`${this.api}/app/installations/${installationId}/access_tokens`, {
       method: 'POST',
       headers: this.headers(this.appJwt()),
     });
@@ -117,12 +173,20 @@ export class GitHubService {
     };
   }
 
-  private async request<T>(path: string, token: string): Promise<T> {
-    const res = await fetch(`${API}${path}`, { headers: this.headers(token) });
+  private async request<T>(
+    path: string,
+    token: string,
+    opts: { method?: string; body?: unknown } = {},
+  ): Promise<T> {
+    const res = await fetch(`${this.api}${path}`, {
+      method: opts.method ?? 'GET',
+      headers: { ...this.headers(token), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
     const json = await res.json();
     if (!res.ok) {
       throw Object.assign(new ServiceUnavailableException(`GitHub ${path} failed: ${json.message}`), {
-        status: res.status,
+        githubStatus: res.status, // not `status`: Nest would send that as our own HTTP status
       });
     }
     return json as T;
