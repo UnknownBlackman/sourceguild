@@ -49,6 +49,33 @@ describe('GitHubService', () => {
     });
   });
 
+  describe('parseBountyCommand', () => {
+    it.each([
+      ['/bounty 250', { amount: 250, currency: 'USDC', days: undefined }],
+      ['/bounty $1,500 usdt 14d', { amount: 1500, currency: 'USDT', days: 14 }],
+      ['/bounty 99.5 USDC 30 days', { amount: 99.5, currency: 'USDC', days: 30 }],
+      ['Nice catch!\n\n/bounty 100 7d\nthanks', { amount: 100, currency: 'USDC', days: 7 }],
+    ])('parses %j', (text, expected) => {
+      expect(GitHubService.parseBountyCommand(text)).toEqual(expected);
+    });
+
+    it.each([
+      'please add a /bounty 100 for this', // not at line start
+      '/bounty',
+      '/bounty abc',
+      '/bounty 0',
+      '/bounty 100 DAI',
+      '/bounty 100 USDC 400d',
+      '/bounty 100 USDC 0d',
+      '/bounty 2000000000',
+      '/bountyhunter 100',
+      '',
+      null,
+    ])('rejects %j', (text) => {
+      expect(GitHubService.parseBountyCommand(text as any)).toBeNull();
+    });
+  });
+
   it('only admin/maintain/write can merge', () => {
     expect(['admin', 'maintain', 'write'].every(GitHubService.canMerge)).toBe(true);
     expect(['triage', 'read', 'none'].some(GitHubService.canMerge)).toBe(false);

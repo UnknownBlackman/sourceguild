@@ -62,9 +62,10 @@ class ApiClient {
       skills?: string[];
       requirements?: string[];
       difficulty?: string;
-      githubIssueId?: number;
-      githubIssueUrl?: string;
+      kind?: string;
+      githubIssueNumber?: number;
       protocolUrl?: string;
+      duration?: number;
     }) => this.client.post('/bounties', data),
     // review: I think this claim/unclaim should be removed since we don't use claim flow
     claim: (id: string) => this.client.post(`/bounties/${id}/claim`),
@@ -89,7 +90,8 @@ class ApiClient {
   submissions = {
     create: (data: {
       bountyId: string;
-      prUrl: string;
+      prUrl?: string;
+      deliverableUrl?: string;
       commitHash?: string;
       description: string;
     }) => this.client.post('/submissions', data),
@@ -115,6 +117,8 @@ class ApiClient {
     unlink: () => this.client.delete('/github/link'),
 
     repositories: () => this.client.get('/github/repositories'),
+
+    issues: (repositoryId: string) => this.client.get(`/github/repositories/${repositoryId}/issues`),
   };
 
   // Disputes endpoints

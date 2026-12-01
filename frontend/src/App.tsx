@@ -12,6 +12,7 @@ import { AdminDisputes } from './pages/AdminDisputes';
 import { Bounty, ViewState } from './types';
 import { WalletProvider } from './contexts/WalletContext';
 import { completeGitHubLinkFromUrl } from './services/github';
+import api from './services/api';
 import { GITHUB_LINK_RESULT_KEY } from './components/GitHubConnection';
 
 // Workaround for TypeScript errors with framer-motion props
@@ -60,8 +61,21 @@ export default function App() {
       window.location.reload();
     });
 
-    // Initial load
+    // Deep link to a bounty (e.g. from the GitHub bot): ?bounty=<id>
     const params = new URLSearchParams(window.location.search);
+    const bountyParam = params.get('bounty');
+    if (bountyParam) {
+      api.bounties.getById(bountyParam)
+        .then((res) => {
+          setSelectedBounty(res.data);
+          setView('detail');
+          window.history.replaceState({ view: 'detail', bounty: res.data }, '', `?bounty=${bountyParam}`);
+        })
+        .catch(() => handleViewChange('marketplace'));
+      return () => window.removeEventListener('popstate', handlePopState);
+    }
+
+    // Initial load
     const viewParam = params.get('view') as ViewState;
     if (viewParam && ['landing', 'marketplace', 'dashboard', 'detail', 'faq', 'post-bounty', 'profile', 'admin'].includes(viewParam)) {
       // If detail view but no bounty selected (e.g. refresh), fallback to marketplace

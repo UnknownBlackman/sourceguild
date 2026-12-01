@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  NotFoundException,
+  Param,
   Body,
   ConflictException,
   Controller,
@@ -76,6 +78,31 @@ export class GitHubController {
       data: { githubId: null, githubLogin: null },
       select: { id: true, githubId: true, githubLogin: true },
     });
+  }
+
+  @Get('repositories/:id/issues')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Open issues on a connected repository, for creating a bounty from one' })
+  async issues(@Param('id') id: string) {
+    const repo = await this.prisma.repository.findUnique({ where: { id } });
+    if (!repo?.installationId) throw new NotFoundException('Repository is not connected');
+    const [issues, taken] = await Promise.all([
+      this.github.listOpenIssues(repo.installationId, repo.fullName),
+      this.prisma.bounty.findMany({
+        where: { repositoryId: id, githubIssueNumber: { not: null }, status: { in: ['DRAFT', 'OPEN'] } },
+        select: { githubIssueNumber: true },
+      }),
+    ]);
+    const takenNumbers = new Set(taken.map((b) => b.githubIssueNumber));
+    return issues.map((i) => ({
+      number: i.number,
+      title: i.title,
+      body: i.body,
+      url: i.html_url,
+      labels: (i.labels ?? []).map((l) => l.name),
+      hasBounty: takenNumbers.has(i.number),
+    }));
   }
 
   @Get('repositories')

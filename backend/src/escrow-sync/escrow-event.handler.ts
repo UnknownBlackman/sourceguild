@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { BlockchainService, EscrowEvent } from '../blockchain/blockchain.service';
 import { SubmissionsService } from '../submissions/submissions.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { IssueBountyService } from '../github/issue-bounty.service';
 
 /**
  * Applies BountyEscrow events to the database. Every handler is idempotent, so
@@ -20,6 +21,7 @@ export class EscrowEventHandler {
     private blockchain: BlockchainService,
     private submissions: SubmissionsService,
     private notifications: NotificationsService,
+    private issueBounties: IssueBountyService,
   ) {}
 
   async handle(event: EscrowEvent): Promise<void> {
@@ -27,13 +29,14 @@ export class EscrowEventHandler {
       case 'FundsLocked':
         return this.onLocked(event);
       case 'FundsReleased':
-        return this.withBounty(event.args.id, (b) =>
-          this.submissions.recordRelease(b, event.args.contributor, {
+        return this.withBounty(event.args.id, async (b) => {
+          await this.submissions.recordRelease(b, event.args.contributor, {
             payout: event.args.payout,
             fee: event.args.fee,
             txHash: event.txHash,
-          }),
-        );
+          });
+          await this.announceIfNewlyPaid(b, event.args.contributor);
+        });
       case 'FundsRefunded':
         return this.withBounty(event.args.id, (b) =>
           this.submissions.recordRefund(b, 'Bounty was closed and funds returned to the creator'),
@@ -83,15 +86,29 @@ export class EscrowEventHandler {
     if (!expectedToken || expectedToken.toLowerCase() !== token.toLowerCase()) return;
     if (amount < BlockchainService.toTokenUnits(bounty.amount)) return;
 
-    await this.prisma.bounty.update({
-      where: { id: bounty.id },
-      data: {
-        escrowId: id,
-        escrowTxHash: bounty.escrowTxHash ?? event.txHash,
-        expiresAt: new Date(Number(expiresAt) * 1000),
-        autoRelease,
-      },
+    const data = {
+      escrowTxHash: bounty.escrowTxHash ?? event.txHash,
+      expiresAt: new Date(Number(expiresAt) * 1000),
+      autoRelease,
+    };
+    // Conditional on escrowId still being empty, so exactly one path (this sync or the
+    // PATCH /escrow endpoint) links the funding and announces it.
+    const { count } = await this.prisma.bounty.updateMany({
+      where: { id: bounty.id, escrowId: null },
+      data: { ...data, escrowId: id, ...(bounty.status === BountyStatus.DRAFT && { status: BountyStatus.OPEN }) },
     });
+    if (count === 0) {
+      await this.prisma.bounty.update({ where: { id: bounty.id }, data });
+      return;
+    }
+    await this.issueBounties.announceFunded({ ...bounty, ...data, escrowId: id });
+  }
+
+  /** Comment on the GitHub issue the first time a bounty becomes COMPLETED (replays don't repeat it). */
+  private async announceIfNewlyPaid(before: Bounty, contributor: string) {
+    if (before.status === BountyStatus.COMPLETED) return;
+    const after = await this.prisma.bounty.findUnique({ where: { id: before.id } });
+    if (after?.status === BountyStatus.COMPLETED) await this.issueBounties.announcePaid(after, contributor);
   }
 
   private async onExtended(bounty: Bounty, newExpiresAt: bigint) {
@@ -135,6 +152,7 @@ export class EscrowEventHandler {
         fee,
         txHash: event.txHash,
       });
+      await this.announceIfNewlyPaid(bounty, contributor);
     } else {
       await this.submissions.recordRefund(bounty, 'Dispute resolved in favour of the bounty creator');
     }

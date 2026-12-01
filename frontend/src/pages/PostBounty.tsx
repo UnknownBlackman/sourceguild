@@ -8,6 +8,7 @@ import { Button } from '../components/UIComponents';
 import { useWallet, wagmiConfig } from '../contexts/WalletContext';
 import api from '../services/api';
 import { approveAndLockFunds, type Currency } from '../services/escrow';
+import { KIND_LABEL, type BountyKind } from '../types';
 
 const MotionDiv = motion.div as any;
 
@@ -59,7 +60,27 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
   useEffect(() => {
     api.github.repositories().then((r) => setRepos(r.data)).catch(() => setRepos([]));
   }, []);
-  const isGitHubRepo = repositoryId !== DEFAULT_REPOSITORY_ID;
+  const [kind, setKind] = useState<BountyKind>('CODE');
+  // Code and docs are pull requests; other work is reviewed from a link, so it isn't tied to a repo.
+  const usesRepo = kind === 'CODE' || kind === 'DOCS';
+  const isGitHubRepo = usesRepo && repositoryId !== DEFAULT_REPOSITORY_ID;
+
+  const [issues, setIssues] = useState<{ number: number; title: string; body: string | null; hasBounty: boolean }[] | null>([]);
+  const [issueNumber, setIssueNumber] = useState<number | null>(null);
+  useEffect(() => {
+    setIssueNumber(null);
+    if (!isGitHubRepo) { setIssues([]); return; }
+    setIssues(null);
+    api.github.issues(repositoryId).then((r) => setIssues(r.data)).catch(() => setIssues([]));
+  }, [repositoryId, isGitHubRepo]);
+
+  const pickIssue = (n: number | null) => {
+    setIssueNumber(n);
+    const issue = issues?.find((i) => i.number === n);
+    if (issue) {
+      setFormData((f) => ({ ...f, title: issue.title, description: issue.body?.trim() || issue.title }));
+    }
+  };
 
   const [formData, setFormData] = useState({
     title: '',
@@ -104,7 +125,9 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       };
 
       const createResponse = await api.bounties.create({
-        repositoryId,
+        repositoryId: isGitHubRepo ? repositoryId : DEFAULT_REPOSITORY_ID,
+        kind,
+        githubIssueNumber: isGitHubRepo && issueNumber ? issueNumber : undefined,
         title: formData.title,
         description: formData.description,
         requirements: formData.requirements.split('\n').map(r => r.trim()).filter(Boolean),
@@ -269,6 +292,78 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
 
         <form onSubmit={handleSubmit} className="space-y-8">
 
+          {/* Section: Type of work + repository */}
+          <section>
+            <h2 className="t-section-title mb-5">Type of work</h2>
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(KIND_LABEL) as BountyKind[]).map((k) => (
+                  <button key={k} type="button" disabled={isSubmitting}
+                    onClick={() => setKind(k)}
+                    className={[
+                      'px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors',
+                      kind === k ? 'text-white bg-violet-500/15 border-violet-500/40' : 'text-slate-400 border-white/10 hover:text-slate-200',
+                    ].join(' ')}>
+                    {KIND_LABEL[k]}
+                  </button>
+                ))}
+              </div>
+              <p className="t-meta">
+                {usesRepo
+                  ? 'Contributors submit a pull request. On a GitHub-connected repo, merging it verifies the work.'
+                  : 'Contributors submit a link to their work (Figma, docs page, article, report…) and you review it before paying.'}
+              </p>
+
+              {usesRepo && (<>
+              <FormField
+                label="GitHub repository"
+                hint={repos.length
+                  ? 'Only repositories with the SourceGuild GitHub App installed are listed. You need write access to the one you pick.'
+                  : 'Install the SourceGuild GitHub App on a repository to have merged PRs verified and paid automatically.'}
+              >
+                <select value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}
+                  disabled={isSubmitting} className={fieldCls}>
+                  <option value={DEFAULT_REPOSITORY_ID}>Not linked to a repository</option>
+                  {repos.map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
+                </select>
+              </FormField>
+
+              {isGitHubRepo && (
+                <FormField label="From an issue (optional)"
+                  hint={issues === null ? 'Loading open issues…' : 'Picking an issue fills in the title and description, and the bounty is announced on the issue once funded.'}>
+                  <select value={issueNumber ?? ''} disabled={isSubmitting || !issues}
+                    onChange={(e) => pickIssue(e.target.value ? Number(e.target.value) : null)} className={fieldCls}>
+                    <option value="">No issue</option>
+                    {(issues ?? []).map((i) => (
+                      <option key={i.number} value={i.number} disabled={i.hasBounty}>
+                        #{i.number} {i.title}{i.hasBounty ? ' (already has a bounty)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              )}
+
+              {isGitHubRepo && (
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" checked={autoRelease} disabled={isSubmitting}
+                    onChange={(e) => setAutoRelease(e.target.checked)}
+                    className="mt-1 accent-violet-500" />
+                  <span>
+                    <span className="t-body-sm block" style={{ color: '#f0f0f8' }}>Pay automatically when the PR is merged</span>
+                    <span className="t-meta block mt-0.5">
+                      Merging the contributor's PR into the default branch counts as your approval. The payout is queued and
+                      released 24 hours later; you can cancel within that window, which sends the case to an arbiter.
+                      This is recorded in the escrow contract when you fund the bounty.
+                    </span>
+                  </span>
+                </label>
+              )}
+              </>)}
+            </div>
+          </section>
+
+          <hr className="sg-divider" />
+
           {/* Section: Bounty Details */}
           <section>
             <div className="flex items-center gap-2 mb-5">
@@ -311,43 +406,6 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
                   placeholder={'Experience with React\nClean, documented code\nUnit tests for critical functions'}
                   className={`${fieldCls} resize-y`} />
               </FormField>
-            </div>
-          </section>
-
-          <hr className="sg-divider" />
-
-          {/* Section: Repository */}
-          <section>
-            <h2 className="t-section-title mb-5">Repository</h2>
-            <div className="space-y-4">
-              <FormField
-                label="GitHub repository"
-                hint={repos.length
-                  ? 'Only repositories with the SourceGuild GitHub App installed are listed. You need write access to the one you pick.'
-                  : 'Install the SourceGuild GitHub App on a repository to have merged PRs verified and paid automatically.'}
-              >
-                <select value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}
-                  disabled={isSubmitting} className={fieldCls}>
-                  <option value={DEFAULT_REPOSITORY_ID}>Not linked to a repository</option>
-                  {repos.map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
-                </select>
-              </FormField>
-
-              {isGitHubRepo && (
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input type="checkbox" checked={autoRelease} disabled={isSubmitting}
-                    onChange={(e) => setAutoRelease(e.target.checked)}
-                    className="mt-1 accent-violet-500" />
-                  <span>
-                    <span className="t-body-sm block" style={{ color: '#f0f0f8' }}>Pay automatically when the PR is merged</span>
-                    <span className="t-meta block mt-0.5">
-                      Merging the contributor's PR into the default branch counts as your approval. The payout is queued and
-                      released 24 hours later; you can cancel within that window, which sends the case to an arbiter.
-                      This is recorded in the escrow contract when you fund the bounty.
-                    </span>
-                  </span>
-                </label>
-              )}
             </div>
           </section>
 

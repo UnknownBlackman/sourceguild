@@ -20,6 +20,7 @@ interface Submission {
   dispute?: { id: string; status: 'REQUESTED' | 'OPEN' | 'RESOLVED' | 'DISMISSED'; resolution?: string } | null;
   mergedAt?: string | null;
   releaseAt?: string | null;
+  deliverableUrl?: string | null;
 }
 
 /** Must match BountyEscrow.DISPUTE_WINDOW. */
@@ -218,6 +219,14 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                     style={{ color: '#7c3aed' }}>
                     <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
                     <span className="truncate">{sub.prUrl}</span>
+                  </a>
+                )}
+                {sub.deliverableUrl && (
+                  <a href={sub.deliverableUrl} target="_blank" rel="noopener noreferrer"
+                    className="t-body-sm flex items-center gap-1.5 hover:text-violet-300 transition-colors"
+                    style={{ color: '#7c3aed' }}>
+                    <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span className="truncate">{sub.deliverableUrl}</span>
                   </a>
                 )}
                 {sub.commitHash && (

@@ -46,6 +46,9 @@ function transformBountyForUI(apiBounty: any): Bounty {
     escrowTxHash: apiBounty.escrowTxHash,
     escrowId: apiBounty.escrowId,
     autoRelease: apiBounty.autoRelease,
+    kind: apiBounty.kind,
+    githubIssueNumber: apiBounty.githubIssueNumber,
+    durationDays: apiBounty.durationDays,
     protocol: apiBounty.repository?.organization?.name || 'Unknown',
     rewardAmount: apiBounty.amount?.toString() || '0',
     rewardToken: apiBounty.currency || 'USDC',
@@ -99,8 +102,19 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showStatusDropdown]);
 
+  // Category tabs → bounty kinds. Older bounties without a kind fall back to tag matching.
+  const KINDS_FOR: Partial<Record<FilterType, string[]>> = {
+    [FilterType.DEV]: ['CODE'],
+    [FilterType.DESIGN]: ['DESIGN'],
+    [FilterType.CONTENT]: ['DOCS', 'CONTENT'],
+    [FilterType.AUDIT]: ['AUDIT'],
+  };
+
   const filteredBounties = bounties.filter((bounty) => {
-    const matchesFilter =
+    const kindMatch = bounty.kind && filter !== FilterType.ALL
+      ? KINDS_FOR[filter]?.includes(bounty.kind) ?? false
+      : null;
+    const matchesFilter = kindMatch ?? (
       filter === FilterType.ALL ||
       (filter === FilterType.DEV &&
         bounty.tags.some((t) => ['Frontend', 'Backend', 'Fullstack', 'Solidity', 'React', 'Integration', 'SDK'].includes(t))) ||
@@ -109,7 +123,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
       (filter === FilterType.CONTENT &&
         bounty.tags.some((t) => ['Content', 'Docs', 'Technical Writing'].includes(t))) ||
       (filter === FilterType.AUDIT &&
-        bounty.tags.some((t) => ['Audit', 'Security', 'Solidity'].includes(t)));
+        bounty.tags.some((t) => ['Audit', 'Security', 'Solidity'].includes(t))));
 
     const matchesSearch =
       searchQuery === '' ||

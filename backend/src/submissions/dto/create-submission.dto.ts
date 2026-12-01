@@ -1,4 +1,4 @@
-import { IsString, IsOptional } from 'class-validator';
+import { IsString, IsOptional, IsUrl, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateSubmissionDto {
@@ -10,6 +10,12 @@ export class CreateSubmissionDto {
   @IsString()
   @IsOptional()
   prUrl?: string;
+
+  @ApiPropertyOptional({ description: 'Link to non-PR work: Figma file, docs page, article, report…' })
+  @IsOptional()
+  @IsUrl({ protocols: ['https'], require_protocol: true }, { message: 'deliverableUrl must be an https link' })
+  @MaxLength(2000)
+  deliverableUrl?: string;
 
   @ApiPropertyOptional({ description: 'Git commit hash' })
   @IsString()
