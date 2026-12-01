@@ -1,0 +1,219 @@
+import { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Navbar } from './components/Navbar';
+import { Landing } from './pages/Landing';
+import { Marketplace } from './pages/Marketplace';
+import { Dashboard } from './pages/Dashboard';
+import { BountyDetail } from './pages/BountyDetail';
+import { FAQ } from './pages/FAQ';
+import { PostBounty } from './pages/PostBounty';
+import { Profile } from './pages/Profile';
+import { Bounty, ViewState } from './types';
+import { WalletProvider } from './contexts/WalletContext';
+
+// Workaround for TypeScript errors with framer-motion props
+const MotionDiv = motion.div as any;
+
+export default function App() {
+  const [view, setView] = useState<ViewState>('landing');
+  const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
+
+  // Handle view changes with history
+  const handleViewChange = (newView: ViewState, bountyData?: Bounty) => {
+    setView(newView);
+    const state: any = { view: newView };
+    if (bountyData) {
+      state.bounty = bountyData;
+      setSelectedBounty(bountyData);
+    }
+    window.history.pushState(state, '', `?view=${newView}`);
+  };
+
+  const handleBountySelect = (bounty: Bounty) => {
+    handleViewChange('detail', bounty);
+    window.scrollTo(0, 0);
+  };
+
+  // Sync with history on mount and back button
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (event.state?.view) {
+        setView(event.state.view);
+        if (event.state.bounty) {
+          setSelectedBounty(event.state.bounty);
+        }
+      } else {
+        // Fallback or default
+        setView('landing');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+
+    // Initial load
+    const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get('view') as ViewState;
+    if (viewParam && ['landing', 'marketplace', 'dashboard', 'detail', 'faq', 'post-bounty', 'profile'].includes(viewParam)) {
+      // If detail view but no bounty selected (e.g. refresh), fallback to marketplace
+      if (viewParam === 'detail') {
+        setView('marketplace');
+        window.history.replaceState({ view: 'marketplace' }, '', '?view=marketplace');
+      } else {
+        setView(viewParam);
+      }
+    }
+
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Scroll to top on view change
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
+
+  return (
+    <WalletProvider>
+
+      <div className="min-h-screen flex flex-col bg-background text-slate-200 font-sans selection:bg-primary/30">
+
+        <Navbar
+          currentView={view}
+          onChangeView={handleViewChange}
+        />
+
+        <main className="flex-grow">
+          <AnimatePresence mode="wait">
+            {view === 'landing' && (
+              <MotionDiv
+                key="landing"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <Landing
+                  onGetStarted={() => handleViewChange('marketplace')}
+                  onPostBounty={() => handleViewChange('post-bounty')}
+                />
+              </MotionDiv>
+            )}
+
+            {view === 'marketplace' && (
+              <MotionDiv
+                key="marketplace"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <Marketplace
+                  onSelectBounty={handleBountySelect}
+                  onPostBounty={() => handleViewChange('post-bounty')}
+                />
+              </MotionDiv>
+            )}
+
+            {view === 'dashboard' && (
+              <MotionDiv
+                key="dashboard"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <Dashboard onChangeViewToProfile={() => handleViewChange('profile')} />
+              </MotionDiv>
+            )}
+
+            {view === 'detail' && selectedBounty && (
+              <MotionDiv
+                key="detail"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <BountyDetail
+                  bounty={selectedBounty}
+                  onBack={() => handleViewChange('marketplace')}
+                />
+              </MotionDiv>
+            )}
+
+            {view === 'faq' && (
+              <MotionDiv
+                key="faq"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <FAQ />
+              </MotionDiv>
+            )}
+
+            {view === 'post-bounty' && (
+              <MotionDiv
+                key="post-bounty"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <PostBounty
+                  onBack={() => handleViewChange('marketplace')}
+                  onSuccess={() => handleViewChange('marketplace')}
+                />
+              </MotionDiv>
+            )}
+
+            {view === 'profile' && (
+              <MotionDiv
+                key="profile"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
+                className="w-full"
+              >
+                <Profile onBack={() => handleViewChange('dashboard')} />
+              </MotionDiv>
+            )}
+          </AnimatePresence>
+        </main>
+
+        {/* Footer */}
+        <footer
+          className="mt-auto py-10"
+          style={{ borderTop: '1px solid rgba(255,255,255,0.07)', background: '#06060a' }}
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <span className="font-display font-bold text-base text-white tracking-tight">
+              source
+              <span style={{
+                background: 'linear-gradient(135deg,#a78bfa,#818cf8)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                backgroundClip: 'text',
+              }}>
+                guild
+              </span>
+            </span>
+            <p className="t-meta">© 2026 sourceguild. All rights reserved.</p>
+            <div className="flex items-center gap-5">
+              {['Terms', 'Privacy', 'Discord', 'GitHub'].map(link => (
+                <a key={link} href="#" className="t-meta transition-colors hover:text-slate-300">{link}</a>
+              ))}
+            </div>
+          </div>
+        </footer>
+      </div>
+    </WalletProvider >
+  );
+}

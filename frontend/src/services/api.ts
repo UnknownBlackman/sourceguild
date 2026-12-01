@@ -1,0 +1,186 @@
+import axios, { AxiosInstance } from 'axios';
+
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
+
+class ApiClient {
+  private client: AxiosInstance;
+
+  constructor() {
+    this.client = axios.create({
+      baseURL: API_BASE,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+    // Add auth token to requests
+    this.client.interceptors.request.use((config) => {
+      const token = localStorage.getItem('auth_token');
+      if (token && token !== 'undefined') {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+  }
+
+  // Auth endpoints
+  auth = {
+    requestNonce: (address: string) =>
+      this.client.get('/auth/nonce', { params: { address } }),
+    
+    verifyGithub: (code: string) =>
+      this.client.post('/auth/github/callback', { code }),
+    
+    verifyWallet: (address: string, signature: string, message: string) =>
+      this.client.post('/auth/wallet/verify', { address, signature, message }),
+    
+    linkWallet: (address: string, signature: string, message: string) =>
+      this.client.post('/auth/wallet/link', { address, signature, message }),
+    
+    getProfile: () => this.client.get('/auth/profile'),
+  };
+
+  // Bounties endpoints
+  bounties = {
+    getAll: (params?: {
+      tags?: string[];
+      skills?: string[];
+      difficulty?: string;
+      isGoodFirst?: boolean;
+      status?: string;
+      page?: number;
+      limit?: number;
+    }) => this.client.get('/bounties', { params }),
+    
+    getById: (id: string) => this.client.get(`/bounties/${id}`),
+    
+    create: (data: {
+      repositoryId: string;
+      title: string;
+      description: string;
+      amount: number;
+      currency: string;
+      tags?: string[];
+      skills?: string[];
+      requirements?: string[];
+      difficulty?: string;
+      githubIssueId?: number;
+      githubIssueUrl?: string;
+      protocolUrl?: string;
+    }) => this.client.post('/bounties', data),
+    // review: I think this claim/unclaim should be removed since we don't use claim flow
+    claim: (id: string) => this.client.post(`/bounties/${id}/claim`),
+    
+    unclaim: (id: string) => this.client.delete(`/bounties/${id}/claim`),
+    
+    update: (id: string, data: any) => this.client.put(`/bounties/${id}`, data),
+    
+    importIssues: (repositoryId: string) =>
+      this.client.post('/bounties/import-issues', { repositoryId }),
+    
+    updateEscrow: (id: string, escrowTxHash: string) =>
+      this.client.patch(`/bounties/${id}/escrow`, { escrowTxHash }),
+    
+    extendBounty: (id: string, additionalDays: number) =>
+      this.client.patch(`/bounties/${id}/extend`, { additionalDays }),
+    
+    delete: (id: string) => this.client.delete(`/bounties/${id}`),
+  };
+
+  // Submissions endpoints
+  submissions = {
+    create: (data: {
+      bountyId: string;
+      prUrl: string;
+      commitHash?: string;
+      description: string;
+    }) => this.client.post('/submissions', data),
+    
+    getForBounty: (bountyId: string) =>
+      this.client.get('/submissions', { params: { bountyId } }),
+    
+    getById: (id: string) => this.client.get(`/submissions/${id}`),
+    
+    approve: (id: string) => this.client.post(`/submissions/${id}/approve`),
+    
+    reject: (id: string, reason: string) =>
+      this.client.post(`/submissions/${id}/reject`, { reason }),
+    
+    withdraw: (id: string) => this.client.post(`/submissions/${id}/withdraw`),
+  };
+
+  // Companies endpoints
+  companies = {
+    getAll: (page = 1, limit = 20) =>
+      this.client.get('/companies', { params: { page, limit } }),
+    
+    getById: (id: string) => this.client.get(`/companies/${id}`),
+    
+    create: (data: { name: string; description?: string; website?: string }) =>
+      this.client.post('/companies', data),
+    
+    importRepositories: (id: string, githubOrg: string) =>
+      this.client.post(`/companies/${id}/repositories/import`, { githubOrg }),
+  };
+
+  // Repositories endpoints
+  repositories = {
+    getAll: (params?: {
+      search?: string;
+      language?: string;
+      page?: number;
+      limit?: number;
+    }) => this.client.get('/repositories', { params }),
+  };
+
+  // Reputation endpoints
+  reputation = {
+    get: (userId: string) => this.client.get(`/reputation/${userId}`),
+    
+    leaderboard: () => this.client.get('/reputation/leaderboard'),
+    
+    badges: () => this.client.get('/reputation/badges'),
+  };
+
+  // Payments endpoints
+  payments = {
+    history: (userId?: string, page = 1, limit = 20) =>
+      this.client.get('/payments/history', { params: { userId, page, limit } }),
+    
+    receipt: (paymentId: string) => this.client.get(`/payments/${paymentId}/receipt`),
+  };
+
+  // Stats endpoints (for Dashboard)
+  stats = {
+    getDashboard: () => this.client.get('/stats/dashboard'),
+    
+    getEarningsHistory: (months = 7) => 
+      this.client.get('/stats/earnings-history', { params: { months } }),
+    
+    getActiveBounties: () => this.client.get('/stats/active-bounties'),
+  };
+
+  // Users endpoints
+  users = {
+    getMe: () => this.client.get('/users/me'),
+    
+    updateProfile: (data: any) => {
+      const isFormData = data instanceof FormData;
+      return this.client.patch('/users/me', data, {
+        headers: isFormData ? { 'Content-Type': 'multipart/form-data' } : undefined,
+      });
+    },
+  };
+
+  // Notifications endpoints
+  notifications = {
+    getAll: (page = 1, limit = 20) =>
+      this.client.get('/notifications', { params: { page, limit } }),
+    
+    getUnreadCount: () => this.client.get('/notifications/unread-count'),
+    
+    markAsRead: (id: string) => this.client.patch(`/notifications/${id}/read`),
+    
+    markAllAsRead: () => this.client.patch('/notifications/read-all'),
+  };
+}
+
+export default new ApiClient();

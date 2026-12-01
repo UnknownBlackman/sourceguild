@@ -1,0 +1,389 @@
+@import "tailwindcss";
+
+/* ================================================================
+   SOURCEGUILD — Premium Web3 Design System
+   Inspired by: Linear, Vercel, Uniswap, Rainbow
+   ================================================================ */
+
+@theme {
+  /* --- Brand Colors --- */
+  --color-primary: #7c3aed;
+  --color-primary-hover: #6d28d9;
+  --color-primary-light: #8b5cf6;
+  --color-secondary: #4f46e5;
+  --color-accent: #06b6d4;
+  --color-accent-hover: #0891b2;
+
+  /* --- Backgrounds (true rich blacks) --- */
+  --color-background: #06060a;
+  --color-surface: #0e0e14;
+  --color-surface-2: #13131a;
+  --color-surface-3: #1a1a24;
+  --color-surface-hover: #1f1f2d;
+
+  /* --- Borders --- */
+  --color-border: rgba(255, 255, 255, 0.07);
+  --color-border-hover: rgba(255, 255, 255, 0.14);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+
+  /* --- Foreground Text --- */
+  --color-text-primary: #f0f0f8;
+  --color-text-secondary: #9090a8;
+  --color-text-muted: #5a5a70;
+
+  /* --- Slate (overridden to zinc-dark tones for more refined look) --- */
+  --color-slate-950: #06060a;
+  --color-slate-900: #0e0e14;
+  --color-slate-800: #1a1a24;
+  --color-slate-700: #2c2c3e;
+  --color-slate-600: #3e3e54;
+  --color-slate-500: #606078;
+  --color-slate-400: #9090a8;
+  --color-slate-300: #b8b8cc;
+  --color-slate-200: #d8d8e8;
+
+  /* --- Status Colors --- */
+  --color-success: #10b981;
+  --color-success-bg: rgba(16, 185, 129, 0.08);
+  --color-success-border: rgba(16, 185, 129, 0.18);
+  --color-warning: #f59e0b;
+  --color-warning-bg: rgba(245, 158, 11, 0.08);
+  --color-warning-border: rgba(245, 158, 11, 0.18);
+  --color-danger: #ef4444;
+  --color-danger-bg: rgba(239, 68, 68, 0.08);
+  --color-danger-border: rgba(239, 68, 68, 0.18);
+}
+
+/* ================================================================
+   KEYFRAME ANIMATIONS
+   ================================================================ */
+
+@keyframes blob {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -50px) scale(1.1); }
+  66% { transform: translate(-20px, 20px) scale(0.9); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+.animate-blob { animation: blob 10s infinite ease-in-out; }
+.animation-delay-2000 { animation-delay: 2s; }
+.animation-delay-4000 { animation-delay: 4s; }
+.animate-fade-in-up { animation: fadeInUp 0.5s ease forwards; }
+.animate-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255,255,255,0.03) 25%,
+    rgba(255,255,255,0.07) 50%,
+    rgba(255,255,255,0.03) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite;
+}
+
+/* ================================================================
+   SCROLLBAR
+   ================================================================ */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(124, 58, 237, 0.3); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(124, 58, 237, 0.5); }
+
+/* ================================================================
+   BASE / RESET
+   ================================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: var(--color-background);
+  background-image:
+    radial-gradient(ellipse 60% 50% at 10% -10%, rgba(124, 58, 237, 0.12), transparent),
+    radial-gradient(ellipse 50% 40% at 90% 110%, rgba(79, 70, 229, 0.08), transparent);
+  min-height: 100vh;
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Space Grotesk", sans-serif;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.font-display { font-family: "Space Grotesk", sans-serif; }
+.font-mono { font-family: "Roboto Mono", "JetBrains Mono", monospace; }
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ================================================================
+   DESIGN SYSTEM UTILITIES
+   ================================================================ */
+
+/* Glass panels */
+.glass {
+  background: rgba(14, 14, 20, 0.65);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--color-border);
+  box-shadow:
+    0 1px 0 0 rgba(255,255,255,0.04) inset,
+    0 8px 32px -8px rgba(0,0,0,0.5);
+}
+
+.glass-hover:hover {
+  border-color: var(--color-border-hover);
+  box-shadow:
+    0 1px 0 0 rgba(255,255,255,0.06) inset,
+    0 12px 40px -8px rgba(0,0,0,0.6);
+}
+
+/* Card base */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 1.5rem;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+/* Gradient text */
+.text-gradient {
+  background: linear-gradient(135deg, #a78bfa 0%, #818cf8 50%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.text-gradient-primary {
+  background: linear-gradient(135deg, #c4b5fd 0%, #8b5cf6 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Input base style */
+.input-base {
+  width: 100%;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 0.625rem 0.875rem;
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.input-base::placeholder { color: var(--color-text-muted); }
+
+.input-base:focus {
+  border-color: rgba(124, 58, 237, 0.5);
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12);
+}
+
+/* Skeleton pulse */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-2) 25%,
+    var(--color-surface-3) 50%,
+    var(--color-surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite;
+  border-radius: 8px;
+}
+
+/* Glow effects */
+.glow-primary {
+  box-shadow: 0 0 20px rgba(124, 58, 237, 0.25), 0 0 60px rgba(124, 58, 237, 0.1);
+}
+
+.glow-accent {
+  box-shadow: 0 0 20px rgba(6, 182, 212, 0.2);
+}
+
+/* ================================================================
+   TYPOGRAPHY SCALE — Use these classes consistently across ALL pages
+   ================================================================
+
+   Hierarchy (largest → smallest):
+     .t-page-title   → Page/route headings        (e.g. "Dashboard", "Explore Bounties")
+     .t-section-title→ Section headings within page (e.g. "Earnings History")
+     .t-card-title   → Card / widget headings
+     .t-body         → Primary body / description text
+     .t-body-sm      → Secondary body text, paragraph content
+     .t-label        → Form labels, column headers, metadata keys
+     .t-meta         → Timestamps, counts, tags, fine print
+     .t-mono         → Numbers, addresses, hashes
+*/
+
+/* Page-level headings */
+.t-page-title {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.75rem;       /* 28px */
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  color: #f0f0f8;
+}
+
+/* Section headings inside a page */
+.t-section-title {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1rem;          /* 16px */
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: #f0f0f8;
+}
+
+/* Card / widget headings */
+.t-card-title {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.9375rem;     /* 15px */
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: #f0f0f8;
+}
+
+/* Primary body text */
+.t-body {
+  font-size: 0.9375rem;     /* 15px */
+  font-weight: 400;
+  line-height: 1.65;
+  color: #9090a8;
+}
+
+/* Secondary / smaller body text */
+.t-body-sm {
+  font-size: 0.8125rem;     /* 13px */
+  font-weight: 400;
+  line-height: 1.6;
+  color: #9090a8;
+}
+
+/* Form labels, column headers */
+.t-label {
+  font-size: 0.6875rem;     /* 11px */
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #606078;
+}
+
+/* Fine print: timestamps, counts */
+.t-meta {
+  font-size: 0.75rem;       /* 12px */
+  font-weight: 400;
+  line-height: 1.4;
+  color: #606078;
+}
+
+/* Monospaced data: numbers, addresses */
+.t-mono {
+  font-family: "Roboto Mono", "JetBrains Mono", monospace;
+  font-size: 0.8125rem;     /* 13px */
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #d8d8e8;
+}
+
+/* Large stat number */
+.t-stat {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.875rem;      /* 30px */
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #f0f0f8;
+}
+
+/* ================================================================
+   SHARED PANEL STYLE — replaces ad-hoc bg-slate-900/50 patterns
+   ================================================================ */
+
+.panel {
+  background: #0e0e14;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+  padding: 1.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+/* A horizontal rule / divider consistent with the border system */
+.sg-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.07);
+  border: none;
+  margin: 1.5rem 0;
+}
+
+/* Page wrapper — applies consistent top padding and max-width */
+.page-wrapper {
+  max-width: 80rem; /* 1280px */
+  margin: 0 auto;
+  padding: 2.5rem 1rem 5rem;
+}
+
+@media (min-width: 640px) {
+  .page-wrapper { padding-left: 1.5rem; padding-right: 1.5rem; }
+}
+
+@media (min-width: 1024px) {
+  .page-wrapper { padding-left: 2rem; padding-right: 2rem; }
+}
+
+/* Page header block: title + subtitle stacked */
+.page-header {
+  margin-bottom: 2rem;
+}
+
+/* Section header: title + optional action on same row */
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}

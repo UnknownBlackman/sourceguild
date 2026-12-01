@@ -1,0 +1,179 @@
+import React, { useState } from 'react';
+import { ExternalLink, Check, X, Clock, User, GitCommit, AlertTriangle } from 'lucide-react';
+import { Button, Badge } from './UIComponents';
+import api from '../services/api';
+
+interface Submission {
+  id: string;
+  prUrl?: string;
+  commitHash?: string;
+  description: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+  walletAddress: string;
+  createdAt: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  user: { id: string; name?: string; walletAddress: string; avatar?: string };
+}
+
+interface SubmissionsPanelProps {
+  submissions: Submission[];
+  onSubmissionUpdated: () => void;
+  isOwner: boolean;
+}
+
+export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
+  submissions, onSubmissionUpdated, isOwner,
+}) => {
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [confirmAccept, setConfirmAccept] = useState<string | null>(null);
+
+  const handleApprove = async (id: string) => {
+    if (confirmAccept !== id) { setConfirmAccept(id); return; }
+    try {
+      setProcessingId(id);
+      await api.submissions.approve(id);
+      onSubmissionUpdated();
+    } catch (e) { console.error(e); }
+    finally { setProcessingId(null); setConfirmAccept(null); }
+  };
+
+  const handleReject = async (id: string) => {
+    const reason = window.prompt('Rejection reason (optional):');
+    try {
+      setProcessingId(id);
+      await api.submissions.reject(id, reason || 'Submission rejected by reviewer');
+      onSubmissionUpdated();
+    } catch (e) { console.error(e); }
+    finally { setProcessingId(null); }
+  };
+
+  const fmt = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const truncate = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+  const submissionBg = (status: string) => {
+    if (status === 'APPROVED') return { background: 'rgba(16,185,129,0.05)', border: '1px solid rgba(16,185,129,0.18)' };
+    if (status === 'REJECTED') return { background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.18)' };
+    return { background: '#13131a', border: '1px solid rgba(255,255,255,0.07)' };
+  };
+
+  return (
+    <div className="panel">
+      <div className="section-header">
+        <h2 className="t-section-title">
+          Submissions
+          {submissions.length > 0 && (
+            <span className="ml-2 t-meta px-2 py-0.5 rounded-full inline-flex"
+              style={{ background: 'rgba(124,58,237,0.1)', color: '#a78bfa' }}>
+              {submissions.length}
+            </span>
+          )}
+        </h2>
+      </div>
+
+      {submissions.length === 0 ? (
+        <p className="t-body-sm" style={{ color: '#606078' }}>No submissions yet.</p>
+      ) : (
+        <div className="space-y-4">
+          {submissions.map((sub) => (
+            <div key={sub.id} className="rounded-xl p-5" style={submissionBg(sub.status)}>
+
+              {/* Row: avatar + name + date + badge */}
+              <div className="flex items-start justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
+                    style={{ background: '#1a1a24', border: '1px solid rgba(255,255,255,0.08)' }}
+                  >
+                    {sub.user.avatar
+                      ? <img src={sub.user.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+                      : <User className="w-4 h-4 text-slate-500" />
+                    }
+                  </div>
+                  <div>
+                    <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>
+                      {sub.user.name || truncate(sub.walletAddress)}
+                    </p>
+                    <p className="t-meta flex items-center gap-1 mt-0.5">
+                      <Clock className="w-3 h-3" />
+                      {fmt(sub.createdAt)}
+                    </p>
+                  </div>
+                </div>
+                <Badge type={
+                  sub.status === 'APPROVED' ? 'success'
+                  : sub.status === 'REJECTED' ? 'red'
+                  : sub.status === 'WITHDRAWN' ? 'default'
+                  : 'purple'
+                }>
+                  {sub.status === 'APPROVED' ? 'ACCEPTED' : sub.status}
+                </Badge>
+              </div>
+
+              {/* Content */}
+              <div className="space-y-2">
+                {sub.prUrl && (
+                  <a href={sub.prUrl} target="_blank" rel="noopener noreferrer"
+                    className="t-body-sm flex items-center gap-1.5 hover:text-violet-300 transition-colors"
+                    style={{ color: '#7c3aed' }}>
+                    <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span className="truncate">{sub.prUrl}</span>
+                  </a>
+                )}
+                {sub.commitHash && (
+                  <p className="t-mono flex items-center gap-1.5" style={{ color: '#606078' }}>
+                    <GitCommit className="w-3.5 h-3.5 flex-shrink-0" />
+                    {sub.commitHash}
+                  </p>
+                )}
+                {sub.description && (
+                  <p className="t-body-sm">{sub.description}</p>
+                )}
+                {sub.rejectionReason && (
+                  <p className="t-meta italic" style={{ color: '#ef4444' }}>
+                    Reason: {sub.rejectionReason}
+                  </p>
+                )}
+              </div>
+
+              {/* Owner actions */}
+              {isOwner && sub.status === 'PENDING' && (
+                <div className="flex gap-2 pt-4 mt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                  {confirmAccept === sub.id ? (
+                    <div className="flex-1 flex items-center gap-3 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                        <span className="t-meta" style={{ color: '#f59e0b' }}>This will trigger payout!</span>
+                      </div>
+                      <div className="flex gap-2 ml-auto">
+                        <Button size="sm" onClick={() => handleApprove(sub.id)}
+                          isLoading={processingId === sub.id} disabled={processingId !== null}>
+                          Confirm
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmAccept(null)}
+                          disabled={processingId !== null}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <Button size="sm" onClick={() => handleApprove(sub.id)}
+                        disabled={processingId !== null} icon={<Check className="w-3.5 h-3.5" />}>
+                        Accept
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => handleReject(sub.id)}
+                        disabled={processingId !== null} icon={<X className="w-3.5 h-3.5" />}>
+                        Reject
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

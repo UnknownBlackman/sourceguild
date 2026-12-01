@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { PrismaModule } from './prisma/prisma.module';
+import { AuthModule } from './auth/auth.module';
+import { BountiesModule } from './bounties/bounties.module';
+import { SubmissionsModule } from './submissions/submissions.module';
+import { OrganizationsModule } from './organizations/organizations.module';
+import { RepositoriesModule } from './repositories/repositories.module';
+import { ReputationModule } from './reputation/reputation.module';
+import { PaymentsModule } from './payments/payments.module';
+import { BlockchainModule } from './blockchain/blockchain.module';
+import { StatsModule } from './stats/stats.module';
+import { UsersModule } from './users/users.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { CommonModule } from './common/common.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: '.env',
+    }),
+    PrismaModule,
+    AuthModule,
+    BountiesModule,
+    SubmissionsModule,
+    OrganizationsModule,
+    RepositoriesModule,
+    ReputationModule,
+    PaymentsModule,
+    BlockchainModule,
+    StatsModule,
+    UsersModule,
+    NotificationsModule,
+    CommonModule,
+  ],
+})
+export class AppModule {}

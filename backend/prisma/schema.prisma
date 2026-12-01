@@ -1,0 +1,263 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ AUTH ============
+model Nonce {
+  id            String   @id @default(uuid())
+  walletAddress String
+  nonce         String   @unique
+  expiresAt     DateTime
+  used          Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  
+  @@index([walletAddress])
+  @@map("nonces")
+}
+
+// ============ USERS ============
+model User {
+  id            String       @id @default(uuid())
+  walletAddress String       @unique
+  name          String?
+  email         String?      @unique
+  bio           String?
+  avatar        String?
+  role          UserRole     @default(CONTRIBUTOR)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  
+  submissions   Submission[]
+  reputation    Reputation?
+  organizations OrganizationMember[]
+  createdBounties Bounty[]   @relation("CreatedBounties")
+  claimedBounties Bounty[]   @relation("ClaimedBounties")
+  notifications Notification[]
+  
+  @@map("users")
+}
+
+enum UserRole {
+  CONTRIBUTOR
+  BOUNTY_CREATOR
+  DAO_ADMIN
+  MODERATOR
+  ADMIN
+}
+
+// ============ ORGANIZATIONS ============
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  description String?
+  website     String?
+  logo        String?
+  githubOrg   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  members      OrganizationMember[]
+  repositories Repository[]
+  
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid())
+  organizationId String
+  userId         String
+  role           OrgRole      @default(MEMBER)
+  createdAt      DateTime     @default(now())
+  
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([organizationId, userId])
+  @@map("organization_members")
+}
+
+enum OrgRole {
+  MEMBER
+  ADMIN
+  OWNER
+}
+
+// ============ REPOSITORIES ============
+model Repository {
+  id             String       @id @default(uuid())
+  organizationId String
+  githubId       Int          @unique
+  name           String
+  fullName       String
+  description    String?
+  url            String
+  language       String?
+  stars          Int          @default(0)
+  forks          Int          @default(0)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bounties       Bounty[]
+  
+  @@map("repositories")
+}
+
+// ============ BOUNTIES ============
+model Bounty {
+  id             String       @id @default(uuid())
+  repositoryId   String
+  title          String
+  description    String
+  amount         Decimal      @db.Decimal(20, 6)
+  currency       Currency     @default(USDC)
+  difficulty     Difficulty?
+  tags           String[]
+  skills         String[]
+  requirements   String[]     @default([])
+  isGoodFirst    Boolean      @default(false)
+  status         BountyStatus @default(OPEN)
+  githubIssueId  Int?
+  githubIssueUrl String?
+  protocolUrl    String?
+  claimedById    String?
+  claimedAt      DateTime?
+  expiresAt      DateTime?
+  escrowTxHash   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  
+  repository     Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  creator        User?        @relation("CreatedBounties", fields: [creatorId], references: [id])
+  creatorId      String?
+  claimedBy      User?        @relation("ClaimedBounties", fields: [claimedById], references: [id])
+  submissions    Submission[]
+  payments       Payment[]
+  
+  @@map("bounties")
+}
+
+enum Currency {
+  USDC
+  USDT
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum BountyStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+// ============ SUBMISSIONS ============
+model Submission {
+  id              String           @id @default(uuid())
+  bountyId        String
+  userId          String
+  prUrl           String?
+  commitHash      String?
+  walletAddress   String
+  description     String
+  status          SubmissionStatus @default(PENDING)
+  rejectionReason String?
+  reviewedAt      DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  
+  bounty          Bounty           @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment         Payment?
+  
+  @@map("submissions")
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+// ============ PAYMENTS ============
+model Payment {
+  id              String        @id @default(uuid())
+  bountyId        String
+  submissionId    String        @unique
+  amount          Decimal       @db.Decimal(20, 6)
+  currency        Currency
+  recipientWallet String
+  txHash          String?
+  status          PaymentStatus @default(PENDING)
+  completedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  bounty          Bounty        @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  submission      Submission    @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  
+  @@map("payments")
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// ============ REPUTATION ============
+model Reputation {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  points            Int      @default(0)
+  level             Int      @default(1)
+  badges            String[]
+  completedBounties Int      @default(0)
+  totalEarned       Decimal  @db.Decimal(20, 6) @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("reputation")
+}
+
+// ============ NOTIFICATIONS ============
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  entityId  String?
+  entityType String?         // BOUNTY, SUBMISSION, PAYMENT
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@map("notifications")
+}
+// TODO: We may add more types in the future
+enum NotificationType {
+  SUBMISSION_RECEIVED
+  SUBMISSION_APPROVED
+  SUBMISSION_REJECTED
+  PAYMENT_PROCESSING
+  PAYMENT_COMPLETED
+  BOUNTY_EXPIRED
+  BOUNTY_DEADLINE_NEAR
+}

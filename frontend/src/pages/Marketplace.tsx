@@ -1,0 +1,331 @@
+import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { Bounty, FilterType } from '../types';
+import { BountyCard } from '../components/BountyCard';
+import { Button, SkeletonCard, EmptyState } from '../components/UIComponents';
+import api from '../services/api';
+
+const MotionDiv = motion.div as any;
+
+const fadeUpChild = {
+  hidden: { opacity: 0, y: 20 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] } },
+};
+
+const gridStagger = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.07 } },
+};
+
+interface MarketplaceProps {
+  onSelectBounty: (bounty: Bounty) => void;
+  onPostBounty?: () => void;
+}
+
+function transformBountyForUI(apiBounty: any): Bounty {
+  return {
+    id: apiBounty.id,
+    title: apiBounty.title,
+    description: apiBounty.description,
+    creatorId: apiBounty.creatorId,
+    repositoryId: apiBounty.repositoryId,
+    repository: apiBounty.repository,
+    amount: apiBounty.amount,
+    currency: apiBounty.currency,
+    tags: apiBounty.tags || [],
+    skills: apiBounty.skills || [],
+    isGoodFirst: apiBounty.isGoodFirst || false,
+    createdAt: apiBounty.createdAt,
+    updatedAt: apiBounty.updatedAt,
+    protocolUrl: apiBounty.protocolUrl,
+    githubIssueUrl: apiBounty.githubIssueUrl,
+    protocol: apiBounty.repository?.organization?.name || 'Unknown',
+    rewardAmount: apiBounty.amount?.toString() || '0',
+    rewardToken: apiBounty.currency || 'USDC',
+    difficulty: apiBounty.difficulty,
+    daysLeft: Math.max(1, Math.ceil(
+      (new Date(apiBounty.expiresAt || Date.now() + 7 * 86400000).getTime() - Date.now()) / 86400000
+    )),
+    applicants: apiBounty._count?.submissions || 0,
+    status: apiBounty.status,
+  };
+}
+
+const STATUS_OPTIONS = ['ALL', 'OPEN', 'COMPLETED', 'CANCELLED'] as const;
+type StatusFilter = typeof STATUS_OPTIONS[number];
+
+export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPostBounty }) => {
+  const [filter, setFilter] = useState<FilterType>(FilterType.ALL);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [bounties, setBounties] = useState<Bounty[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [showStatusDropdown, setShowStatusDropdown] = useState(false);
+
+  useEffect(() => {
+    const fetchBounties = async () => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const response = await api.bounties.getAll({ limit: 50 });
+        const apiBounties = response.data.data || [];
+        setBounties(apiBounties.map(transformBountyForUI));
+      } catch (err) {
+        console.error('Failed to fetch bounties:', err);
+        setError('Could not connect to server. Showing cached data.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchBounties();
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (showStatusDropdown && !target.closest('.status-filter-dropdown')) {
+        setShowStatusDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showStatusDropdown]);
+
+  const filteredBounties = bounties.filter((bounty) => {
+    const matchesFilter =
+      filter === FilterType.ALL ||
+      (filter === FilterType.DEV &&
+        bounty.tags.some((t) => ['Frontend', 'Backend', 'Fullstack', 'Solidity', 'React', 'Integration', 'SDK'].includes(t))) ||
+      (filter === FilterType.DESIGN &&
+        bounty.tags.some((t) => ['Design', 'UI/UX', 'Figma', 'Motion', 'Video'].includes(t))) ||
+      (filter === FilterType.CONTENT &&
+        bounty.tags.some((t) => ['Content', 'Docs', 'Technical Writing'].includes(t))) ||
+      (filter === FilterType.AUDIT &&
+        bounty.tags.some((t) => ['Audit', 'Security', 'Solidity'].includes(t)));
+
+    const matchesSearch =
+      searchQuery === '' ||
+      bounty.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (bounty.protocol || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      bounty.tags.some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+
+    const matchesStatus = statusFilter === 'ALL' || bounty.status === statusFilter;
+
+    return matchesFilter && matchesSearch && matchesStatus;
+  });
+
+  return (
+    <div className="pb-24 min-h-screen" style={{ paddingTop: '5rem' }}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+
+        {/* ── Page Header ── */}
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4" style={{ marginBottom: '3rem' }}>
+          <div>
+            <h1 className="t-page-title">Explore Bounties</h1>
+            <p className="t-body mt-1.5">
+              {isLoading ? 'Loading…' : `${filteredBounties.length} ${filteredBounties.length === 1 ? 'bounty' : 'bounties'} available`}
+            </p>
+          </div>
+          <Button variant="primary" onClick={onPostBounty} size="sm">
+            + Post a Bounty
+          </Button>
+        </div>
+
+        {/* ── Error notice ── */}
+        {error && (
+          <div
+            className="mb-6 px-4 py-3 rounded-xl text-amber-400 text-sm flex items-center gap-2"
+            style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.15)' }}
+          >
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* ── Sticky Filter Bar ── */}
+        <div
+          className="sticky top-14 z-30 py-3.5 -mx-4 px-4 mb-10"
+          style={{
+            background: 'rgba(6,6,10,0.85)',
+            backdropFilter: 'blur(20px)',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
+          <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">
+
+            {/* Search */}
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600 w-3.5 h-3.5" />
+              <input
+                type="text"
+                placeholder="Search bounties, protocols, skills..."
+                className="w-full text-sm text-slate-200 pl-9 pr-8 py-2 rounded-xl outline-none transition-all"
+                style={{
+                  background: 'rgba(14,14,20,0.9)',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  color: '#e2e8f0',
+                }}
+                onFocus={(e) => {
+                  e.currentTarget.style.borderColor = 'rgba(124,58,237,0.4)';
+                  e.currentTarget.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.08)';
+                }}
+                onBlur={(e) => {
+                  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
+                  e.currentTarget.style.boxShadow = 'none';
+                }}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-400"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Category Filters + Status */}
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-hide">
+                {Object.values(FilterType).map((type) => (
+                  <button
+                    key={type}
+                    onClick={() => setFilter(type)}
+                    className="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150"
+                    style={{
+                      background: filter === type ? 'rgba(124,58,237,0.15)' : 'transparent',
+                      border: filter === type
+                        ? '1px solid rgba(124,58,237,0.3)'
+                        : '1px solid transparent',
+                      color: filter === type ? '#a78bfa' : '#9090a8',
+                    }}
+                    onMouseEnter={(e) => {
+                      if (filter !== type) {
+                        (e.currentTarget as HTMLElement).style.color = '#d4d4d8';
+                        (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (filter !== type) {
+                        (e.currentTarget as HTMLElement).style.color = '#9090a8';
+                        (e.currentTarget as HTMLElement).style.background = 'transparent';
+                      }
+                    }}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+
+              {/* Status dropdown */}
+              <div className="relative status-filter-dropdown">
+                <button
+                  onClick={(e) => { e.stopPropagation(); setShowStatusDropdown(!showStatusDropdown); }}
+                  className="p-2 rounded-lg transition-all duration-150"
+                  style={{
+                    background: showStatusDropdown || statusFilter !== 'ALL'
+                      ? 'rgba(124,58,237,0.15)'
+                      : 'transparent',
+                    border: showStatusDropdown || statusFilter !== 'ALL'
+                      ? '1px solid rgba(124,58,237,0.3)'
+                      : '1px solid rgba(255,255,255,0.08)',
+                    color: showStatusDropdown || statusFilter !== 'ALL' ? '#a78bfa' : '#9090a8',
+                  }}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </button>
+
+                {showStatusDropdown && (
+                  <div
+                    className="absolute right-0 mt-2 w-44 rounded-xl overflow-hidden z-50"
+                    style={{
+                      background: 'rgba(14,14,20,0.98)',
+                      backdropFilter: 'blur(20px)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      boxShadow: '0 16px 48px -8px rgba(0,0,0,0.8)',
+                    }}
+                  >
+                    <div
+                      className="px-3 py-2 text-[10px] font-semibold text-slate-600 uppercase tracking-widest"
+                      style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+                    >
+                      Filter by Status
+                    </div>
+                    {STATUS_OPTIONS.map((status) => (
+                      <button
+                        key={status}
+                        onClick={() => { setStatusFilter(status); setShowStatusDropdown(false); }}
+                        className="w-full text-left px-3 py-2.5 text-sm transition-colors"
+                        style={{
+                          color: statusFilter === status ? '#a78bfa' : '#9090a8',
+                          background: statusFilter === status ? 'rgba(124,58,237,0.1)' : 'transparent',
+                        }}
+                        onMouseEnter={(e) => {
+                          if (statusFilter !== status) {
+                            (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)';
+                            (e.currentTarget as HTMLElement).style.color = '#d4d4d8';
+                          }
+                        }}
+                        onMouseLeave={(e) => {
+                          if (statusFilter !== status) {
+                            (e.currentTarget as HTMLElement).style.background = 'transparent';
+                            (e.currentTarget as HTMLElement).style.color = '#9090a8';
+                          }
+                        }}
+                      >
+                        {status === 'ALL' ? 'All Statuses' : status.charAt(0) + status.slice(1).toLowerCase()}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Skeleton Loading ── */}
+        {isLoading && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <SkeletonCard key={i} />
+            ))}
+          </div>
+        )}
+
+        {/* ── Bounty Grid ── */}
+        {!isLoading && filteredBounties.length > 0 && (
+          <MotionDiv
+            variants={gridStagger}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, amount: 0.05 }}
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          >
+            {filteredBounties.map((bounty) => (
+              <MotionDiv key={bounty.id} variants={fadeUpChild}>
+                <BountyCard bounty={bounty} onClick={onSelectBounty} />
+              </MotionDiv>
+            ))}
+          </MotionDiv>
+        )}
+
+        {/* ── Empty State ── */}
+        {!isLoading && filteredBounties.length === 0 && (
+          <EmptyState
+            icon={<Search className="w-6 h-6" />}
+            title="No bounties found"
+            description="Try adjusting your filters or search terms. New bounties are posted daily."
+            action={
+              <Button variant="secondary" onClick={() => { setSearchQuery(''); setFilter(FilterType.ALL); setStatusFilter('ALL'); }}>
+                Clear Filters
+              </Button>
+            }
+          />
+        )}
+      </div>
+    </div>
+  );
+};

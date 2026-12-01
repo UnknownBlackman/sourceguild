@@ -1,0 +1,367 @@
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowLeft, Upload, Calendar, Tag, Layers,
+  CheckCircle2, AlertCircle, Loader2,
+} from 'lucide-react';
+import { Button } from '../components/UIComponents';
+import { useWallet, wagmiConfig } from '../contexts/WalletContext';
+import api from '../services/api';
+import { approveAndLockFunds } from '../services/escrow';
+
+const MotionDiv = motion.div as any;
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 24 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.16, 1, 0.3, 1] } },
+};
+
+interface PostBountyProps {
+  onBack: () => void;
+  onSuccess: () => void;
+}
+
+type SubmitStep = 'idle' | 'creating' | 'approving' | 'locking' | 'updating' | 'success' | 'error';
+
+const DEFAULT_REPOSITORY_ID = 'demo-repo-id';
+
+// Shared input/select style
+const fieldCls =
+  'w-full bg-[#13131a] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
+  'placeholder-slate-600 outline-none transition-all appearance-none ' +
+  'focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/12 disabled:opacity-40';
+
+// Reusable form field wrapper
+const FormField: React.FC<{
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+  required?: boolean;
+}> = ({ label, hint, children, required }) => (
+  <div className="space-y-1.5">
+    <label className="t-label">
+      {label}{required && <span style={{ color: '#7c3aed', marginLeft: 3 }}>*</span>}
+    </label>
+    {children}
+    {hint && <p className="t-meta">{hint}</p>}
+  </div>
+);
+
+export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => {
+  const { user, connectWallet, isAuthenticated, authenticate } = useWallet();
+  const [submitStep, setSubmitStep] = useState<SubmitStep>('idle');
+  const [error, setError] = useState<string | null>(null);
+
+  const [formData, setFormData] = useState({
+    title: '',
+    protocol: '',
+    protocolUrl: '',
+    description: '',
+    requirements: '',
+    rewardAmount: '',
+    rewardToken: 'USDC',
+    difficulty: 'MEDIUM',
+    tags: '',
+    duration: '7',
+  });
+
+  const getStepMessage = () => {
+    switch (submitStep) {
+      case 'creating': return 'Creating bounty…';
+      case 'approving': return 'Please approve USDC spending in your wallet…';
+      case 'locking': return 'Please confirm the escrow transaction…';
+      case 'updating': return 'Finalizing…';
+      default: return '';
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user.isConnected) { connectWallet(); return; }
+    setError(null);
+    const amount = parseFloat(formData.rewardAmount) || 0;
+    let bountyId: string | null = null;
+
+    try {
+      if (!isAuthenticated) {
+        setSubmitStep('creating');
+        const ok = await authenticate();
+        if (!ok) throw new Error('Please sign the message to authenticate your wallet');
+      }
+      setSubmitStep('creating');
+
+      const difficultyMap: Record<string, 'EASY' | 'MEDIUM' | 'HARD'> = {
+        Beginner: 'EASY', Intermediate: 'MEDIUM', Advanced: 'HARD', Expert: 'HARD',
+      };
+
+      const createResponse = await api.bounties.create({
+        repositoryId: DEFAULT_REPOSITORY_ID,
+        title: formData.title,
+        description: formData.description,
+        requirements: formData.requirements.split('\n').map(r => r.trim()).filter(Boolean),
+        amount,
+        currency: formData.rewardToken as 'USDC' | 'USDT',
+        difficulty: difficultyMap[formData.difficulty] || 'MEDIUM',
+        tags: formData.tags.split(',').map(t => t.trim()).filter(Boolean),
+        skills: [],
+        protocolUrl: formData.protocolUrl.trim() || undefined,
+      });
+
+      bountyId = createResponse.data.id;
+
+      if (amount > 0) {
+        try {
+          const { lockHash } = await approveAndLockFunds(
+            wagmiConfig, amount, bountyId!,
+            parseInt(formData.duration) || 7,
+            () => setSubmitStep('approving'),
+            () => {},
+            () => setSubmitStep('locking'),
+            () => {},
+          );
+          setSubmitStep('updating');
+          await api.bounties.updateEscrow(bountyId!, lockHash);
+        } catch (escrowErr: any) {
+          if (bountyId) {
+            try { await api.bounties.delete(bountyId); } catch {}
+          }
+          throw new Error(
+            escrowErr.message?.includes('User rejected') || escrowErr.message?.includes('denied')
+              ? 'Transaction cancelled. Please try again.'
+              : 'Failed to lock funds in escrow. Please try again.'
+          );
+        }
+      }
+
+      setSubmitStep('success');
+    } catch (err: any) {
+      setError(err.message || 'Failed to create bounty. Please try again.');
+      setSubmitStep('error');
+    }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  const isSubmitting = submitStep !== 'idle' && submitStep !== 'success' && submitStep !== 'error';
+
+  // ── Success Screen ──
+  if (submitStep === 'success') {
+    return (
+      <div className="page-wrapper flex items-center justify-center" style={{ minHeight: '70vh', paddingTop: '4rem' }}>
+        <MotionDiv
+          initial={{ opacity: 0, scale: 0.92 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="panel text-center w-full max-w-md"
+          style={{ padding: '3rem 2rem' }}
+        >
+          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6"
+            style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)' }}>
+            <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+          </div>
+          <h2 className="t-page-title mb-3">Bounty Posted!</h2>
+          <p className="t-body mb-8">
+            Your bounty has been created{parseFloat(formData.rewardAmount) > 0 ? ' and funds locked in escrow' : ''}.
+            It is now visible on the marketplace.
+          </p>
+          <div className="space-y-2">
+            <Button className="w-full" onClick={onSuccess}>View Marketplace</Button>
+            <Button variant="ghost" className="w-full" onClick={() => {
+              setSubmitStep('idle');
+              setFormData({ title: '', protocol: '', protocolUrl: '', description: '', requirements: '', rewardAmount: '', rewardToken: 'USDC', difficulty: 'MEDIUM', tags: '', duration: '7' });
+            }}>
+              Post Another
+            </Button>
+          </div>
+        </MotionDiv>
+      </div>
+    );
+  }
+
+  // ── Form ──
+  return (
+    <div className="page-wrapper" style={{ maxWidth: '48rem', paddingTop: '4rem' }}>
+
+      <button
+        onClick={onBack}
+        className="inline-flex items-center gap-2 mb-10 transition-colors hover:text-slate-200"
+        style={{ color: '#606078', fontSize: '0.8125rem' }}
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Back to Marketplace
+      </button>
+
+      <div style={{ marginBottom: '2.5rem' }}>
+        <h1 className="t-page-title">Post a Bounty</h1>
+        <p className="t-body mt-1.5">Create a task, set a reward, and find the perfect contributor.</p>
+      </div>
+
+      <MotionDiv
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.05 }}
+        variants={fadeUp}
+        className="panel"
+      >
+        {/* Notices */}
+        {!user.isConnected && (
+          <div className="mb-6 p-4 rounded-xl flex items-start gap-3"
+            style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}>
+            <AlertCircle className="w-4 h-4 text-violet-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>Wallet Connection Required</p>
+              <p className="t-body-sm mt-0.5">
+                You need to connect your wallet to post a bounty. You can fill out the form now.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-6 p-4 rounded-xl flex items-start gap-3"
+            style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.18)' }}>
+            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>Error</p>
+              <p className="t-body-sm mt-0.5">{error}</p>
+            </div>
+          </div>
+        )}
+
+        {isSubmitting && (
+          <div className="mb-6 p-4 rounded-xl flex items-center gap-3"
+            style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}>
+            <Loader2 className="w-4 h-4 text-violet-400 animate-spin flex-shrink-0" />
+            <span className="t-body-sm" style={{ color: '#f0f0f8' }}>{getStepMessage()}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-8">
+
+          {/* Section: Bounty Details */}
+          <section>
+            <div className="flex items-center gap-2 mb-5">
+              <Layers className="w-4 h-4 text-violet-400" />
+              <h2 className="t-section-title">Bounty Details</h2>
+            </div>
+            <div className="space-y-5">
+              <div className="grid md:grid-cols-2 gap-5">
+                <FormField label="Bounty Title" required>
+                  <input type="text" name="title" required disabled={isSubmitting}
+                    value={formData.title} onChange={handleChange}
+                    placeholder="e.g. Build a Staking Dashboard"
+                    className={fieldCls} />
+                </FormField>
+                <FormField label="Protocol / Organization" required>
+                  <input type="text" name="protocol" required disabled={isSubmitting}
+                    value={formData.protocol} onChange={handleChange}
+                    placeholder="e.g. DeFi Protocol V2"
+                    className={fieldCls} />
+                </FormField>
+              </div>
+
+              <FormField label="Protocol / Repo URL" hint="Users can click to view your protocol's repository">
+                <input type="url" name="protocolUrl" disabled={isSubmitting}
+                  value={formData.protocolUrl} onChange={handleChange}
+                  placeholder="https://github.com/protocol/repo"
+                  className={fieldCls} />
+              </FormField>
+
+              <FormField label="Description" required>
+                <textarea name="description" required rows={5} disabled={isSubmitting}
+                  value={formData.description} onChange={handleChange}
+                  placeholder="Describe the task in detail. Include deliverables, requirements, and any resources…"
+                  className={`${fieldCls} resize-y`} />
+              </FormField>
+
+              <FormField label="Requirements" hint="Enter each requirement on a new line">
+                <textarea name="requirements" rows={4} disabled={isSubmitting}
+                  value={formData.requirements} onChange={handleChange}
+                  placeholder={'Experience with React\nClean, documented code\nUnit tests for critical functions'}
+                  className={`${fieldCls} resize-y`} />
+              </FormField>
+            </div>
+          </section>
+
+          <hr className="sg-divider" />
+
+          {/* Section: Reward */}
+          <section>
+            <h2 className="t-section-title mb-5">Reward &amp; Settings</h2>
+            <div className="space-y-5">
+              <div className="grid md:grid-cols-2 gap-5">
+                <FormField label="Reward Amount (USDC)" required hint="Enter 0 to create without upfront funding">
+                  <div className="relative">
+                    <input type="number" name="rewardAmount" required min="0" step="0.01"
+                      disabled={isSubmitting} value={formData.rewardAmount} onChange={handleChange}
+                      placeholder="0.00"
+                      className={fieldCls}
+                      style={{ paddingRight: '5.5rem' }} />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2">
+                      <select name="rewardToken" value={formData.rewardToken} onChange={handleChange}
+                        disabled={isSubmitting}
+                        className="bg-[#1a1a24] border border-white/10 text-slate-300 text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer disabled:opacity-40">
+                        <option value="USDC">USDC</option>
+                      </select>
+                    </div>
+                  </div>
+                </FormField>
+
+                <FormField label="Difficulty" required>
+                  <select name="difficulty" value={formData.difficulty} onChange={handleChange}
+                    disabled={isSubmitting} className={fieldCls}>
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                    <option value="Expert">Expert</option>
+                  </select>
+                </FormField>
+              </div>
+
+              <div className="grid md:grid-cols-2 gap-5">
+                <FormField label="Tags" hint="Comma-separated">
+                  <div className="relative">
+                    <Tag className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600 w-3.5 h-3.5" />
+                    <input type="text" name="tags" disabled={isSubmitting}
+                      value={formData.tags} onChange={handleChange}
+                      placeholder="React, Solidity, Design…"
+                      className={fieldCls} style={{ paddingLeft: '2.25rem' }} />
+                  </div>
+                </FormField>
+
+                <FormField label="Duration (Days)" required>
+                  <div className="relative">
+                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600 w-3.5 h-3.5" />
+                    <input type="number" name="duration" min="1" disabled={isSubmitting}
+                      value={formData.duration} onChange={handleChange}
+                      className={fieldCls} style={{ paddingLeft: '2.25rem' }} />
+                  </div>
+                </FormField>
+              </div>
+            </div>
+          </section>
+
+          <hr className="sg-divider" />
+
+          {/* Submit */}
+          <div>
+            <Button type="submit" className="w-full" size="lg"
+              isLoading={isSubmitting} disabled={isSubmitting}
+              icon={user.isConnected ? <Upload className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}>
+              {user.isConnected
+                ? (parseFloat(formData.rewardAmount) > 0 ? 'Post Bounty & Lock Funds' : 'Post Bounty')
+                : 'Connect Wallet to Post'}
+            </Button>
+            <p className="t-meta text-center mt-4">
+              {parseFloat(formData.rewardAmount) > 0
+                ? 'By posting, you agree to escrow the reward amount into the sourceguild smart contract.'
+                : 'You can add funds to this bounty later.'}
+            </p>
+          </div>
+
+        </form>
+      </MotionDiv>
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+[submodule "contracts/onchainio-escrow/lib/forge-std"]
+	path = contracts/onchainio-escrow/lib/forge-std
+	url = https://github.com/foundry-rs/forge-std
+[submodule "contracts/onchainio-escrow/lib/openzeppelin-contracts"]
+	path = contracts/onchainio-escrow/lib/openzeppelin-contracts
+	url = https://github.com/openzeppelin/openzeppelin-contracts
