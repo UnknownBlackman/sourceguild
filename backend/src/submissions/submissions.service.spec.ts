@@ -1,0 +1,129 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BountyStatus, SubmissionStatus } from '@prisma/client';
+import { SubmissionsService } from './submissions.service';
+import { EscrowStatus } from '../blockchain/blockchain.service';
+
+const CREATOR = 'creator-id';
+const CONTRIBUTOR = 'contributor-id';
+const WALLET = '0x00000000000000000000000000000000000000c0';
+const TX = '0x' + 'ab'.repeat(32);
+
+function makeSubmission(overrides: { amount?: number; escrowId?: string | null } = {}) {
+  return {
+    id: 'sub-1',
+    userId: CONTRIBUTOR,
+    walletAddress: WALLET,
+    status: SubmissionStatus.PENDING,
+    bounty: {
+      id: 'bounty-1',
+      title: 'Fix it',
+      creatorId: CREATOR,
+      status: BountyStatus.OPEN,
+      amount: overrides.amount ?? 100,
+      currency: 'USDC',
+      escrowId: overrides.escrowId === undefined ? '0xescrow' : overrides.escrowId,
+    },
+  };
+}
+
+function setup(submission = makeSubmission(), escrow: any = null) {
+  const prisma: any = {
+    submission: {
+      findUnique: jest.fn().mockResolvedValue(submission),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn().mockResolvedValue({ ...submission, status: SubmissionStatus.REJECTED }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ ...submission, status: SubmissionStatus.APPROVED }),
+    },
+    bounty: { update: jest.fn() },
+    payment: { create: jest.fn() },
+  };
+  prisma.$transaction = jest.fn((fn: any) => fn(prisma));
+
+  const reputation: any = { addPointsForCompletion: jest.fn() };
+  const notifications: any = { create: jest.fn() };
+  const blockchain: any = { getEscrow: jest.fn().mockResolvedValue(escrow) };
+
+  const service = new SubmissionsService(prisma, reputation, notifications, blockchain);
+  return { service, prisma, reputation, blockchain };
+}
+
+const released = { status: EscrowStatus.Released, contributor: WALLET };
+
+describe('SubmissionsService.approve', () => {
+  it('rejects anyone but the bounty creator', async () => {
+    const { service, prisma } = setup(makeSubmission(), released);
+    await expect(service.approve('sub-1', CONTRIBUTOR, TX)).rejects.toThrow(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('requires a release tx for a funded bounty', async () => {
+    const { service } = setup(makeSubmission(), released);
+    await expect(service.approve('sub-1', CREATOR)).rejects.toThrow(BadRequestException);
+  });
+
+  it('refuses a paid bounty that was never funded', async () => {
+    const { service } = setup(makeSubmission({ escrowId: null }), released);
+    await expect(service.approve('sub-1', CREATOR, TX)).rejects.toThrow(/never funded/);
+  });
+
+  it('refuses when the escrow is still locked on-chain', async () => {
+    const { service, prisma } = setup(makeSubmission(), { status: EscrowStatus.Locked, contributor: WALLET });
+    await expect(service.approve('sub-1', CREATOR, TX)).rejects.toThrow(/not been released/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses when funds went to a different wallet', async () => {
+    const other = '0x00000000000000000000000000000000000000ff';
+    const { service } = setup(makeSubmission(), { status: EscrowStatus.Released, contributor: other });
+    await expect(service.approve('sub-1', CREATOR, TX)).rejects.toThrow(/not been released/);
+  });
+
+  it('approves, completes the bounty, and records a completed payment', async () => {
+    const { service, prisma, reputation } = setup(makeSubmission(), {
+      ...released,
+      contributor: WALLET.toUpperCase().replace('0X', '0x'),
+    });
+    await service.approve('sub-1', CREATOR, TX);
+
+    expect(prisma.bounty.update).toHaveBeenCalledWith({
+      where: { id: 'bounty-1' },
+      data: { status: BountyStatus.COMPLETED },
+    });
+    expect(prisma.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: 'COMPLETED', txHash: TX, recipientWallet: WALLET }),
+    });
+    expect(reputation.addPointsForCompletion).toHaveBeenCalledWith(CONTRIBUTOR, 100, prisma);
+  });
+
+  it('approves an unpaid bounty without touching the chain', async () => {
+    const { service, prisma, blockchain } = setup(makeSubmission({ amount: 0, escrowId: null }));
+    await service.approve('sub-1', CREATOR);
+    expect(blockchain.getEscrow).not.toHaveBeenCalled();
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('fails cleanly if a concurrent approval won the race', async () => {
+    const { service, prisma } = setup(makeSubmission(), released);
+    prisma.submission.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.approve('sub-1', CREATOR, TX)).rejects.toThrow(/already reviewed/);
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('SubmissionsService.reject', () => {
+  it('rejects anyone but the bounty creator', async () => {
+    const { service, prisma } = setup();
+    await expect(service.reject('sub-1', CONTRIBUTOR, 'no')).rejects.toThrow(ForbiddenException);
+    expect(prisma.submission.update).not.toHaveBeenCalled();
+  });
+
+  it('lets the creator reject', async () => {
+    const { service, prisma } = setup();
+    await service.reject('sub-1', CREATOR, 'needs tests');
+    expect(prisma.submission.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: SubmissionStatus.REJECTED, rejectionReason: 'needs tests' }),
+      }),
+    );
+  });
+});

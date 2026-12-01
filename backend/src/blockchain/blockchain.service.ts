@@ -1,38 +1,63 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { encodeFunctionData, decodeFunctionResult, type Address } from 'viem';
+import {
+  decodeFunctionResult,
+  encodeAbiParameters,
+  encodeFunctionData,
+  keccak256,
+  parseUnits,
+  type Address,
+  type Hex,
+} from 'viem';
+import { Currency } from '@prisma/client';
 
-// Escrow ABI for getEscrow function
 const ESCROW_ABI = [
   {
     name: 'getEscrow',
     type: 'function',
     stateMutability: 'view',
-    inputs: [{ name: 'bountyId', type: 'uint256' }],
+    inputs: [{ name: 'id', type: 'bytes32' }],
     outputs: [
-      { name: 'token', type: 'address' },
-      { name: 'amount', type: 'uint256' },
-      { name: 'company', type: 'address' },
-      { name: 'contributor', type: 'address' },
-      { name: 'isLocked', type: 'bool' },
-      { name: 'isReleased', type: 'bool' },
-      { name: 'isRefunded', type: 'bool' },
-      { name: 'expirationTime', type: 'uint256' },
+      {
+        name: '',
+        type: 'tuple',
+        components: [
+          { name: 'token', type: 'address' },
+          { name: 'feeBps', type: 'uint16' },
+          { name: 'status', type: 'uint8' },
+          { name: 'company', type: 'address' },
+          { name: 'expiresAt', type: 'uint64' },
+          { name: 'contributor', type: 'address' },
+          { name: 'disputedAt', type: 'uint64' },
+          { name: 'amount', type: 'uint256' },
+        ],
+      },
     ],
   },
 ] as const;
 
-// TypeScript interface for decoded escrow data
+/** Mirrors BountyEscrow.Status */
+export enum EscrowStatus {
+  None = 0,
+  Locked = 1,
+  Disputed = 2,
+  Released = 3,
+  Refunded = 4,
+}
+
 export interface EscrowDetails {
   token: Address;
-  amount: bigint;
+  feeBps: number;
+  status: EscrowStatus;
   company: Address;
+  expiresAt: bigint;
   contributor: Address;
-  isLocked: boolean;
-  isReleased: boolean;
-  isRefunded: boolean;
-  expirationTime: bigint;
+  disputedAt: bigint;
+  amount: bigint;
 }
+
+/** USDC and USDT on Base both use 6 decimals. */
+const TOKEN_DECIMALS = 6;
 
 @Injectable()
 export class BlockchainService {
@@ -47,26 +72,48 @@ export class BlockchainService {
         : configService.get<string>('BASE_TESTNET_RPC_URL') || 'https://sepolia.base.org';
   }
 
-  async getEscrowDetails(bountyId: string): Promise<EscrowDetails | null> {
+  /** The bytes32 ref the frontend passes to lockFunds for a bounty UUID. */
+  static bountyRef(bountyUuid: string): Hex {
+    const hex = bountyUuid.replace(/-/g, '').toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(hex)) throw new Error(`Invalid bounty id: ${bountyUuid}`);
+    return `0x${hex.padStart(64, '0')}`;
+  }
+
+  /** Same derivation as BountyEscrow.escrowId(company, ref). */
+  static escrowId(company: string, bountyUuid: string): Hex {
+    return keccak256(
+      encodeAbiParameters(
+        [{ type: 'address' }, { type: 'bytes32' }],
+        [company as Address, BlockchainService.bountyRef(bountyUuid)],
+      ),
+    );
+  }
+
+  static toTokenUnits(amount: { toString(): string }): bigint {
+    return parseUnits(amount.toString(), TOKEN_DECIMALS);
+  }
+
+  tokenAddress(currency: Currency): string | undefined {
+    return this.configService.get<string>(
+      currency === Currency.USDT ? 'USDT_CONTRACT_ADDRESS' : 'USDC_CONTRACT_ADDRESS',
+    );
+  }
+
+  /**
+   * Reads an escrow from the chain. Returns null if it was never funded.
+   * Throws if the contract is not configured or the RPC call fails, so callers
+   * never mistake "can't tell" for "not funded".
+   */
+  async getEscrow(id: Hex): Promise<EscrowDetails | null> {
     const escrowAddress = this.configService.get<string>('ESCROW_CONTRACT_ADDRESS');
     if (!escrowAddress) {
-      return null;
+      throw new ServiceUnavailableException('Escrow contract is not configured');
     }
 
+    const data = encodeFunctionData({ abi: ESCROW_ABI, functionName: 'getEscrow', args: [id] });
+
+    let json: any;
     try {
-      // Convert UUID or numeric string to BigInt
-      const id = bountyId.includes('-')
-        ? BigInt('0x' + bountyId.replace(/-/g, ''))
-        : BigInt(bountyId);
-
-      // Encode the function call using viem
-      const data = encodeFunctionData({
-        abi: ESCROW_ABI,
-        functionName: 'getEscrow',
-        args: [id],
-      });
-
-      // Use fetch for RPC call (avoiding PublicClient type issues)
       const response = await fetch(this.rpcUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -77,40 +124,19 @@ export class BlockchainService {
           id: 1,
         }),
       });
-
-      const json = await response.json();
-      if (json.error || !json.result || json.result === '0x') {
-        return null;
-      }
-
-      // Decode the result using viem
-      const decoded = decodeFunctionResult({
-        abi: ESCROW_ABI,
-        functionName: 'getEscrow',
-        data: json.result,
-      });
-
-      const [token, amount, company, contributor, isLocked, isReleased, isRefunded, expirationTime] = decoded;
-
-      // Return null if escrow doesn't exist (not locked and zero amount)
-      if (!isLocked && amount === 0n) {
-        return null;
-      }
-
-      return {
-        token,
-        amount,
-        company,
-        contributor,
-        isLocked,
-        isReleased,
-        isRefunded,
-        expirationTime,
-      };
+      json = await response.json();
     } catch (error) {
-      console.error('Failed to read escrow:', error);
-      return null;
+      throw new ServiceUnavailableException('Could not reach the blockchain RPC');
     }
+
+    if (json.error || !json.result || json.result === '0x') {
+      throw new ServiceUnavailableException('Escrow lookup failed');
+    }
+
+    const e = decodeFunctionResult({ abi: ESCROW_ABI, functionName: 'getEscrow', data: json.result });
+    if (e.status === EscrowStatus.None) return null;
+
+    return { ...e, status: e.status as EscrowStatus };
   }
 
   getChainInfo() {

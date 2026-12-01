@@ -50,6 +50,7 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
 
   useEffect(() => { fetchSubmissions(); }, [bounty.id, user]);
 
+  const isOwner = !!user.user?.id && user.user.id === bounty.creatorId;
   const isCompleted = bounty.status === 'COMPLETED';
   const isOpen = bounty.status === 'OPEN' || bounty.status === 'IN_REVIEW';
   const protocol = (bounty as any).protocol || bounty.repository?.company?.name || 'Unknown';
@@ -58,11 +59,11 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
   const usdValue = (bounty as any).usdValue || bounty.amount || 0;
   const difficulty = bounty.difficulty || 'Intermediate';
   const daysLeft = (bounty as any).daysLeft ?? 7;
-  const isExpired = bounty.expiresAt && new Date() > new Date(bounty.expiresAt);
-  const hasLockedFunds = !!bounty.escrowTxHash;
-  const canRefund = isExpired && hasLockedFunds && !isCompleted;
-  const canExtend = hasLockedFunds && !isCompleted;
-  const isOwner = !!user.user?.id && user.user.id === bounty.creatorId;
+  const hasLockedFunds = !!bounty.escrowId;
+  // The contract keeps funds claimable for DISPUTE_WINDOW (3 days) after expiry before refunds open.
+  const refundOpensAt = bounty.expiresAt ? new Date(bounty.expiresAt).getTime() + 3 * 24 * 60 * 60 * 1000 : Infinity;
+  const canRefund = isOwner && hasLockedFunds && !isCompleted && bounty.status !== 'CANCELLED' && Date.now() >= refundOpensAt;
+  const canExtend = isOwner && hasLockedFunds && !isCompleted && bounty.status !== 'CANCELLED';
   const hue = protocol.split('').reduce((a: number, c: string) => a + c.charCodeAt(0), 0) % 360;
 
   const handleRefund = async () => {
@@ -190,7 +191,13 @@ export const BountyDetail: React.FC<BountyDetailProps> = ({ bounty, onBack }) =>
 
           {submissions.length > 0 && (
             <MotionDiv initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-              <SubmissionsPanel submissions={submissions} onSubmissionUpdated={fetchSubmissions} isOwner={isOwner} />
+              <SubmissionsPanel
+                bountyId={bounty.id}
+                isFunded={hasLockedFunds}
+                submissions={submissions}
+                onSubmissionUpdated={fetchSubmissions}
+                isOwner={isOwner}
+              />
             </MotionDiv>
           )}
         </div>

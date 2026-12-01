@@ -1,12 +1,28 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { BountyStatus  } from '@prisma/client';
+import { Bounty, BountyStatus } from '@prisma/client';
+import { BlockchainService, EscrowStatus } from '../blockchain/blockchain.service';
 import { CreateBountyDto } from './dto/create-bounty.dto';
 import { FilterBountiesDto } from './dto/filter-bounties.dto';
 
 @Injectable()
 export class BountiesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private blockchain: BlockchainService,
+  ) {}
+
+  /** Loads a bounty and ensures `userId` created it. */
+  private async getOwnedBounty(id: string, userId: string): Promise<Bounty> {
+    const bounty = await this.prisma.bounty.findUnique({ where: { id } });
+    if (!bounty) {
+      throw new NotFoundException('Bounty not found');
+    }
+    if (bounty.creatorId !== userId) {
+      throw new ForbiddenException('Only the bounty creator can do this');
+    }
+    return bounty;
+  }
 
   async create(data: CreateBountyDto, userId: string) {
     // Calculate expiresAt if duration is provided
@@ -93,8 +109,9 @@ export class BountiesService {
     if (status) {
       where.status = status;
     } else {
-      // Default to show only open bounties
+      // Default to open bounties that haven't passed their deadline
       where.status = BountyStatus.OPEN;
+      where.OR = [{ expiresAt: null }, { expiresAt: { gt: new Date() } }];
     }
 
     const [bounties, total] = await Promise.all([
@@ -223,7 +240,14 @@ export class BountiesService {
     });
   }
 
-  async update(id: string, data: Partial<CreateBountyDto>) {
+  async update(id: string, data: Partial<CreateBountyDto>, userId: string) {
+    const bounty = await this.getOwnedBounty(id, userId);
+
+    // Once funded, the reward is fixed by the escrow.
+    if (bounty.escrowId && (data.amount !== undefined || data.currency !== undefined)) {
+      throw new BadRequestException('Cannot change the reward of a funded bounty');
+    }
+
     return this.prisma.bounty.update({
       where: { id },
       data,
@@ -235,18 +259,43 @@ export class BountiesService {
     });
   }
 
-  async updateEscrowTxHash(id: string, escrowTxHash: string) {
-    const bounty = await this.prisma.bounty.findUnique({
-      where: { id },
-    });
+  /**
+   * Records that a bounty was funded, after checking the escrow on-chain:
+   * it must be locked by the creator's wallet, in the bounty's token, for the full amount.
+   */
+  async updateEscrowTxHash(id: string, escrowTxHash: string, userId: string) {
+    const bounty = await this.getOwnedBounty(id, userId);
 
-    if (!bounty) {
-      throw new NotFoundException('Bounty not found');
+    if (bounty.escrowId) {
+      throw new BadRequestException('Bounty is already funded');
+    }
+
+    const creator = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { walletAddress: true },
+    });
+    if (!creator?.walletAddress) {
+      throw new BadRequestException('Creator wallet not found');
+    }
+
+    const escrowId = BlockchainService.escrowId(creator.walletAddress, bounty.id);
+    const escrow = await this.blockchain.getEscrow(escrowId);
+    if (!escrow || escrow.status !== EscrowStatus.Locked) {
+      throw new BadRequestException('No locked escrow found for this bounty on-chain');
+    }
+
+    const expectedToken = this.blockchain.tokenAddress(bounty.currency);
+    if (!expectedToken || escrow.token.toLowerCase() !== expectedToken.toLowerCase()) {
+      throw new BadRequestException(`Escrow is not funded in ${bounty.currency}`);
+    }
+    if (escrow.amount < BlockchainService.toTokenUnits(bounty.amount)) {
+      throw new BadRequestException('Escrow holds less than the bounty amount');
     }
 
     return this.prisma.bounty.update({
       where: { id },
-      data: { escrowTxHash },
+      // The chain is the source of truth for the deadline.
+      data: { escrowTxHash, escrowId, expiresAt: new Date(Number(escrow.expiresAt) * 1000) },
       include: {
         repository: {
           include: { organization: true },
@@ -274,6 +323,11 @@ export class BountiesService {
       throw new ForbiddenException('Only the bounty creator can delete this bounty');
     }
 
+    // Funds are on-chain; deleting would orphan them. The creator must refund after expiry instead.
+    if (bounty.escrowId) {
+      throw new ForbiddenException('Cannot delete a funded bounty');
+    }
+
     // review: Should be pending submissions and not rejected submissions for example
     // Prevent deletion if there are any submissions
     if (bounty._count.submissions > 0) {
@@ -285,24 +339,40 @@ export class BountiesService {
     });
   }
 
-  async extendBounty(id: string, additionalDays: number) {
-    const bounty = await this.prisma.bounty.findUnique({
-      where: { id },
-    });
-
-    if (!bounty) {
-      throw new NotFoundException('Bounty not found');
-    }
+  async extendBounty(id: string, additionalDays: number, userId: string) {
+    const bounty = await this.getOwnedBounty(id, userId);
 
     if (!bounty.expiresAt) {
       throw new BadRequestException('Bounty does not have an expiration date');
     }
+    if (bounty.status !== BountyStatus.OPEN && bounty.status !== BountyStatus.EXPIRED) {
+      throw new BadRequestException('Only open or expired bounties can be extended');
+    }
 
-    const newExpiresAt = new Date(bounty.expiresAt.getTime() + additionalDays * 24 * 60 * 60 * 1000);
+    let newExpiresAt: Date;
+    if (bounty.escrowId) {
+      // Funded: the frontend extends on-chain first; mirror the chain's deadline.
+      const escrow = await this.blockchain.getEscrow(bounty.escrowId as `0x${string}`);
+      if (!escrow || escrow.status !== EscrowStatus.Locked) {
+        throw new BadRequestException('Escrow is no longer active');
+      }
+      newExpiresAt = new Date(Number(escrow.expiresAt) * 1000);
+      if (newExpiresAt <= bounty.expiresAt) {
+        throw new BadRequestException('Extend the escrow on-chain first');
+      }
+    } else {
+      if (!Number.isFinite(additionalDays) || additionalDays <= 0) {
+        throw new BadRequestException('additionalDays must be positive');
+      }
+      newExpiresAt = new Date(bounty.expiresAt.getTime() + additionalDays * 24 * 60 * 60 * 1000);
+    }
 
     return this.prisma.bounty.update({
       where: { id },
-      data: { expiresAt: newExpiresAt },
+      data: {
+        expiresAt: newExpiresAt,
+        status: newExpiresAt > new Date() ? BountyStatus.OPEN : bounty.status,
+      },
       include: {
         repository: {
           include: { organization: true },

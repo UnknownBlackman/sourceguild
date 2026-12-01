@@ -131,6 +131,7 @@ model Bounty {
   claimedAt      DateTime?
   expiresAt      DateTime?
   escrowTxHash   String?
+  escrowId       String?      @unique // bytes32 id in BountyEscrow, set once funding is verified on-chain
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   
@@ -159,6 +160,7 @@ enum BountyStatus {
   OPEN
   COMPLETED
   CANCELLED
+  EXPIRED
 }
 
 // ============ SUBMISSIONS ============

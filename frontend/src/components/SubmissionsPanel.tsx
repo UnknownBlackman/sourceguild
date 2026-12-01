@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ExternalLink, Check, X, Clock, User, GitCommit, AlertTriangle } from 'lucide-react';
 import { Button, Badge } from './UIComponents';
 import api from '../services/api';
+import { wagmiConfig } from '../contexts/WalletContext';
+import { releaseFunds } from '../services/escrow';
 
 interface Submission {
   id: string;
@@ -17,24 +19,47 @@ interface Submission {
 }
 
 interface SubmissionsPanelProps {
+  bountyId: string;
+  /** Bounty has funds locked in escrow: accepting pays out on-chain. */
+  isFunded: boolean;
   submissions: Submission[];
   onSubmissionUpdated: () => void;
   isOwner: boolean;
 }
 
 export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
-  submissions, onSubmissionUpdated, isOwner,
+  bountyId, isFunded, submissions, onSubmissionUpdated, isOwner,
 }) => {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [confirmAccept, setConfirmAccept] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleApprove = async (id: string) => {
-    if (confirmAccept !== id) { setConfirmAccept(id); return; }
+  const handleApprove = async (sub: Submission) => {
+    if (confirmAccept !== sub.id) { setConfirmAccept(sub.id); return; }
+    setError(null);
+    // If the on-chain release went through but the API call failed, reuse that tx on retry
+    // instead of trying to release twice.
+    const storageKey = `release-tx:${sub.id}`;
     try {
-      setProcessingId(id);
-      await api.submissions.approve(id);
+      setProcessingId(sub.id);
+      let releaseTxHash: string | undefined;
+      if (isFunded) {
+        releaseTxHash = localStorage.getItem(storageKey) ?? undefined;
+        if (!releaseTxHash) {
+          releaseTxHash = await releaseFunds(wagmiConfig, bountyId, sub.walletAddress as `0x${string}`);
+          localStorage.setItem(storageKey, releaseTxHash);
+        }
+      }
+      await api.submissions.approve(sub.id, releaseTxHash);
+      localStorage.removeItem(storageKey);
       onSubmissionUpdated();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      const msg = e?.response?.data?.message || e?.shortMessage || e?.message || 'Failed to accept submission';
+      setError(localStorage.getItem(storageKey)
+        ? `Payment was sent on-chain, but recording it failed: ${msg}. Click Accept again to retry.`
+        : msg);
+    }
     finally { setProcessingId(null); setConfirmAccept(null); }
   };
 
@@ -70,6 +95,10 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
           )}
         </h2>
       </div>
+
+      {error && (
+        <p className="t-body-sm mb-4" style={{ color: '#ef4444' }}>{error}</p>
+      )}
 
       {submissions.length === 0 ? (
         <p className="t-body-sm" style={{ color: '#606078' }}>No submissions yet.</p>
@@ -143,10 +172,12 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                     <div className="flex-1 flex items-center gap-3 flex-wrap">
                       <div className="flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                        <span className="t-meta" style={{ color: '#f59e0b' }}>This will trigger payout!</span>
+                        <span className="t-meta" style={{ color: '#f59e0b' }}>
+                          {isFunded ? 'Your wallet will send the payout to this contributor.' : 'This will accept the submission.'}
+                        </span>
                       </div>
                       <div className="flex gap-2 ml-auto">
-                        <Button size="sm" onClick={() => handleApprove(sub.id)}
+                        <Button size="sm" onClick={() => handleApprove(sub)}
                           isLoading={processingId === sub.id} disabled={processingId !== null}>
                           Confirm
                         </Button>
@@ -158,7 +189,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                     </div>
                   ) : (
                     <>
-                      <Button size="sm" onClick={() => handleApprove(sub.id)}
+                      <Button size="sm" onClick={() => handleApprove(sub)}
                         disabled={processingId !== null} icon={<Check className="w-3.5 h-3.5" />}>
                         Accept
                       </Button>
