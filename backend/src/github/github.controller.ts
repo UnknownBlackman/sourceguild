@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request as ExpressRequest } from 'express';
+import { OnboardingCheckStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { GitHubService } from './github.service';
@@ -57,10 +58,19 @@ export class GitHubController {
     if (owner && owner.id !== req.user.sub) {
       throw new ConflictException('That GitHub account is linked to another wallet');
     }
+    const me = await this.prisma.user.findUniqueOrThrow({
+      where: { id: req.user.sub },
+      select: { onboardingCheckStatus: true },
+    });
     return this.prisma.user.update({
       where: { id: req.user.sub },
-      data: { githubId: id, githubLogin: login },
-      select: { id: true, githubId: true, githubLogin: true },
+      data: {
+        githubId: id,
+        githubLogin: login,
+        // The one-time check of tracked repos for past PRs; ContributionSyncService picks it up.
+        ...(me.onboardingCheckStatus ? {} : { onboardingCheckStatus: OnboardingCheckStatus.PENDING }),
+      },
+      select: { id: true, githubId: true, githubLogin: true, onboardingCheckStatus: true },
     });
   }
 

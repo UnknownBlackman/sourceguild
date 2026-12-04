@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { BountyStatus, NotificationType, SubmissionStatus } from '@prisma/client';
+import { BountyStatus, ContributionSource, NotificationType, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SubmissionsService } from '../submissions/submissions.service';
 import { GitHubService } from './github.service';
+import type { TrackedRepo } from '../contributions/contribution-ingest.service';
 import { AutoReleaseService } from './auto-release.service';
 import { IssueBountyService } from './issue-bounty.service';
+import { ContributionIngestService } from '../contributions/contribution-ingest.service';
 
 /** The subset of GitHub webhook payloads we rely on. */
 interface RepoPayload {
@@ -31,6 +33,8 @@ export class GitHubWebhookService {
     private submissions: SubmissionsService,
     private autoRelease: AutoReleaseService,
     private issueBounties: IssueBountyService,
+    private ingest: ContributionIngestService,
+    private github: GitHubService,
   ) {}
 
   async handle(event: string, payload: any): Promise<string> {
@@ -97,6 +101,7 @@ export class GitHubWebhookService {
       url: repo.html_url ?? `https://github.com/${repo.full_name}`,
       description: repo.description ?? undefined,
       language: repo.language ?? undefined,
+      defaultBranch: repo.default_branch ?? undefined,
       installationId,
       isActive: true,
     };
@@ -113,12 +118,55 @@ export class GitHubWebhookService {
     const pr = payload.pull_request;
     if (payload.action !== 'closed' || !pr?.merged) return 'ignored: not a merge';
 
-    const repo = await this.prisma.repository.findUnique({ where: { githubId: payload.repository.id } });
+    const repo = await this.prisma.repository.findUnique({
+      where: { githubId: payload.repository.id },
+      include: { organization: true },
+    });
     if (!repo) return 'ignored: unknown repository';
 
     // Only merges into the default branch count as the maintainer accepting the work.
     if (pr.base?.ref !== payload.repository.default_branch) return 'ignored: not the default branch';
 
+    // Verified contribution + XP (listed projects only). Never blocks the bounty flow below.
+    const contribution = await this.recordContribution(pr, repo, payload.repository.default_branch).catch((e) => {
+      this.logger.warn(`Recording contribution for PR ${pr.html_url} failed: ${e?.message}`);
+      return 'contribution: error';
+    });
+    const bountyResult = await this.matchBountySubmissions(pr, repo, payload);
+    return `${contribution}; ${bountyResult}`;
+  }
+
+  private async recordContribution(pr: any, repo: TrackedRepo, defaultBranch: string): Promise<string> {
+    if (!ContributionIngestService.isTracked(repo)) return 'contribution: repo not tracked';
+    const result = await this.ingest.ingest(
+      {
+        githubPrId: pr.id,
+        number: pr.number,
+        url: pr.html_url,
+        title: pr.title ?? '',
+        mergedAt: new Date(pr.merged_at ?? Date.now()),
+        updatedAt: new Date(pr.updated_at ?? Date.now()),
+        additions: pr.additions ?? 0,
+        deletions: pr.deletions ?? 0,
+        baseRef: pr.base?.ref,
+        mergeCommitSha: pr.merge_commit_sha ?? null,
+        authorId: pr.user?.id ?? null,
+        authorLogin: pr.user?.login ?? null,
+        authorIsBot: pr.user?.type === 'Bot',
+        mergedById: pr.merged_by?.id ?? null,
+      },
+      {
+        repo,
+        source: ContributionSource.WEBHOOK,
+        defaultBranch,
+        loadFiles: async () =>
+          this.github.prFiles(repo.fullName, pr.number, await this.github.readToken(repo.installationId)),
+      },
+    );
+    return result.recorded ? `contribution: +${result.xp} XP` : `contribution: ${result.reason}`;
+  }
+
+  private async matchBountySubmissions(pr: any, repo: TrackedRepo, payload: any): Promise<string> {
     const [owner, name] = (payload.repository.full_name as string).toLowerCase().split('/');
     const candidates = await this.prisma.submission.findMany({
       where: {

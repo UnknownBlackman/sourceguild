@@ -42,7 +42,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
     { id: 'marketplace', label: 'Explore' },
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'faq', label: 'FAQ' },
-    ...(role === 'ADMIN' || role === 'MODERATOR' ? [{ id: 'admin' as ViewState, label: 'Disputes' }] : []),
+    ...(role === 'ADMIN' || role === 'MODERATOR'
+      ? [
+          { id: 'admin-projects' as ViewState, label: 'Projects' },
+          { id: 'admin' as ViewState, label: 'Disputes' },
+        ]
+      : []),
   ];
 
   return (

@@ -58,6 +58,8 @@ async function bootstrap() {
     .addTag('organizations', 'DAO/Organization management')
     .addTag('reputation', 'User reputation and leaderboards')
     .addTag('xp', 'XP ledger')
+    .addTag('projects', 'Listed open-source projects')
+    .addTag('contributions', 'Verified contributions')
     .addTag('admin', 'Platform administration')
     .addTag('payments', 'Payment history and receipts')
     .build();

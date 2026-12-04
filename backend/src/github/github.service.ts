@@ -19,6 +19,59 @@ export interface GitHubIssue {
   labels?: { name: string }[];
 }
 
+export interface PrFile {
+  path: string;
+  additions: number;
+  deletions: number;
+}
+
+/** A merged pull request, normalised from GraphQL, REST or webhook payloads. */
+export interface MergedPr {
+  githubPrId: number;
+  number: number;
+  url: string;
+  title: string;
+  mergedAt: Date;
+  updatedAt: Date;
+  additions: number;
+  deletions: number;
+  baseRef: string;
+  mergeCommitSha: string | null;
+  authorId: number | null;
+  authorLogin: string | null;
+  authorIsBot: boolean;
+  mergedById: number | null;
+  files?: PrFile[];
+  /** Present on search results, which span repositories. */
+  repo?: { githubId: number; fullName: string; defaultBranch: string | null };
+}
+
+export interface GitHubRepoInfo {
+  githubId: number;
+  name: string;
+  fullName: string;
+  description: string | null;
+  url: string;
+  language: string | null;
+  stars: number;
+  forks: number;
+  isArchived: boolean;
+  isFork: boolean;
+  pushedAt: Date | null;
+  defaultBranch: string | null;
+}
+
+export interface GitHubOwnerInfo {
+  login: string;
+  type: 'Organization' | 'User';
+  name: string | null;
+  description: string | null;
+  website: string | null;
+  avatarUrl: string | null;
+  /** Public, non-fork repos owned by the account, most stars first (up to 100). */
+  repos: GitHubRepoInfo[];
+}
+
 export interface BountyCommand {
   amount: number;
   currency: 'USDC' | 'USDT';
@@ -34,6 +87,8 @@ export interface BountyCommand {
  *   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET   (the App's OAuth credentials)
  *   GITHUB_WEBHOOK_SECRET
  *   GITHUB_API_URL  (optional; defaults to https://api.github.com, set for GitHub Enterprise)
+ *   GITHUB_TOKEN    (read-only token for public data: project import, polling repos without
+ *                    the App, and searching a new user's past PRs)
  */
 @Injectable()
 export class GitHubService {
@@ -133,6 +188,152 @@ export class GitHubService {
     await this.request(`/repos/${fullName}/issues/${number}/comments`, token, { method: 'POST', body: { body } });
   }
 
+  // ───────────────────────── public data (contributions) ─────────────────────────
+
+  /** True when public GitHub data can be read without an App installation. */
+  get hasServerToken(): boolean {
+    return !!this.config.get<string>('GITHUB_TOKEN');
+  }
+
+  /** Token for reading public data: the repo's App installation if any, otherwise GITHUB_TOKEN. */
+  async readToken(installationId?: number | null): Promise<string> {
+    if (installationId && this.config.get('GITHUB_APP_ID') && this.config.get('GITHUB_APP_PRIVATE_KEY')) {
+      return this.installationToken(installationId);
+    }
+    const token = this.config.get<string>('GITHUB_TOKEN');
+    if (!token) throw new ServiceUnavailableException('GITHUB_TOKEN is not configured');
+    return token;
+  }
+
+  /** Parses "owner", "owner/repo" or a github.com URL to either. */
+  static parseRepoTarget(input: string): { owner: string; repo?: string } | null {
+    const t = input.trim().replace(/\.git$/, '').replace(/\/+$/, '');
+    const m =
+      t.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]{1,39})(?:\/([\w.-]{1,100}))?(?:[/?#].*)?$/i) ??
+      t.match(/^([A-Za-z0-9-]{1,39})(?:\/([\w.-]{1,100}))?$/);
+    if (!m) return null;
+    return { owner: m[1], repo: m[2] };
+  }
+
+  async getOwner(login: string, token: string): Promise<GitHubOwnerInfo | null> {
+    const data = await this.graphql<any>(
+      `query($login: String!) {
+        repositoryOwner(login: $login) {
+          __typename login avatarUrl
+          ... on Organization { name description websiteUrl }
+          ... on User { name bio websiteUrl }
+          repositories(first: 100, privacy: PUBLIC, isFork: false, ownerAffiliations: OWNER,
+                       orderBy: { field: STARGAZERS, direction: DESC }) {
+            nodes { ${REPO_FIELDS} }
+          }
+        }
+      }`,
+      { login },
+      token,
+    );
+    const o = data.repositoryOwner;
+    if (!o) return null;
+    return {
+      login: o.login,
+      type: o.__typename === 'Organization' ? 'Organization' : 'User',
+      name: o.name ?? null,
+      description: o.description ?? o.bio ?? null,
+      website: o.websiteUrl ?? null,
+      avatarUrl: o.avatarUrl ?? null,
+      repos: (o.repositories?.nodes ?? []).filter(Boolean).map(toRepoInfo),
+    };
+  }
+
+  async getRepo(fullName: string, token: string): Promise<GitHubRepoInfo | null> {
+    const [owner, name] = fullName.split('/');
+    const data = await this.graphql<any>(
+      `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${REPO_FIELDS} } }`,
+      { owner, name },
+      token,
+    );
+    return data.repository ? toRepoInfo(data.repository) : null;
+  }
+
+  /** One page of a repo's merged PRs, most recently updated first. */
+  async mergedPrsPage(fullName: string, after: string | null, token: string) {
+    const [owner, name] = fullName.split('/');
+    const data = await this.graphql<any>(
+      `query($owner: String!, $name: String!, $after: String) {
+        repository(owner: $owner, name: $name) {
+          defaultBranchRef { name }
+          pullRequests(states: MERGED, first: 50, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ${PR_FIELDS} }
+          }
+        }
+      }`,
+      { owner, name, after },
+      token,
+    );
+    const repo = data.repository;
+    if (!repo) throw new ServiceUnavailableException(`Repository ${fullName} not found`);
+    return {
+      defaultBranch: (repo.defaultBranchRef?.name as string) ?? null,
+      prs: (repo.pullRequests.nodes ?? []).filter(Boolean).map(toMergedPr) as MergedPr[],
+      next: repo.pullRequests.pageInfo.hasNextPage ? (repo.pullRequests.pageInfo.endCursor as string) : null,
+    };
+  }
+
+  /** One page of a PR search (e.g. "is:pr is:merged author:alice user:org"). Results span repos. */
+  async searchPrsPage(query: string, after: string | null, token: string) {
+    const data = await this.graphql<any>(
+      `query($q: String!, $after: String) {
+        search(type: ISSUE, query: $q, first: 50, after: $after) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            ... on PullRequest {
+              ${PR_FIELDS}
+              repository { databaseId nameWithOwner defaultBranchRef { name } }
+            }
+          }
+        }
+      }`,
+      { q: query, after },
+      token,
+    );
+    const prs = (data.search.nodes ?? [])
+      .filter((n: any) => n?.databaseId)
+      .map((n: any) => ({
+        ...toMergedPr(n),
+        repo: {
+          githubId: n.repository.databaseId,
+          fullName: n.repository.nameWithOwner,
+          defaultBranch: n.repository.defaultBranchRef?.name ?? null,
+        },
+      })) as MergedPr[];
+    return { prs, next: data.search.pageInfo.hasNextPage ? (data.search.pageInfo.endCursor as string) : null };
+  }
+
+  /** Changed files of a PR (first 100), for classifying webhook PRs. */
+  async prFiles(fullName: string, number: number, token: string): Promise<PrFile[]> {
+    const files = await this.request<{ filename: string; additions: number; deletions: number }[]>(
+      `/repos/${fullName}/pulls/${number}/files?per_page=100`,
+      token,
+    );
+    return files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
+  }
+
+  private async graphql<T>(query: string, variables: Record<string, unknown>, token: string): Promise<T> {
+    const res = await fetch(`${this.api}/graphql`, {
+      method: 'POST',
+      headers: { ...this.headers(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+    const json = await res.json();
+    if (!res.ok || json.errors?.length) {
+      const message = json.errors?.map((e: any) => e.message).join('; ') || json.message || res.statusText;
+      throw Object.assign(new ServiceUnavailableException(`GitHub GraphQL failed: ${message}`), {
+        githubStatus: res.status,
+      });
+    }
+    return json.data as T;
+  }
+
   static canMerge(permission: string): boolean {
     return ['admin', 'maintain', 'write'].includes(permission);
   }
@@ -191,4 +392,50 @@ export class GitHubService {
     }
     return json as T;
   }
+}
+
+const REPO_FIELDS = `databaseId name nameWithOwner description url primaryLanguage { name }
+  stargazerCount forkCount isArchived isFork pushedAt defaultBranchRef { name }`;
+
+const PR_FIELDS = `databaseId number url title mergedAt updatedAt additions deletions baseRefName
+  mergeCommit { oid }
+  author { __typename login ... on User { databaseId } }
+  mergedBy { __typename ... on User { databaseId } }
+  files(first: 100) { nodes { path additions deletions } }`;
+
+function toRepoInfo(r: any): GitHubRepoInfo {
+  return {
+    githubId: r.databaseId,
+    name: r.name,
+    fullName: r.nameWithOwner,
+    description: r.description ?? null,
+    url: r.url,
+    language: r.primaryLanguage?.name ?? null,
+    stars: r.stargazerCount ?? 0,
+    forks: r.forkCount ?? 0,
+    isArchived: !!r.isArchived,
+    isFork: !!r.isFork,
+    pushedAt: r.pushedAt ? new Date(r.pushedAt) : null,
+    defaultBranch: r.defaultBranchRef?.name ?? null,
+  };
+}
+
+function toMergedPr(n: any): MergedPr {
+  return {
+    githubPrId: n.databaseId,
+    number: n.number,
+    url: n.url,
+    title: n.title,
+    mergedAt: new Date(n.mergedAt),
+    updatedAt: new Date(n.updatedAt),
+    additions: n.additions ?? 0,
+    deletions: n.deletions ?? 0,
+    baseRef: n.baseRefName,
+    mergeCommitSha: n.mergeCommit?.oid ?? null,
+    authorId: n.author?.databaseId ?? null,
+    authorLogin: n.author?.login ?? null,
+    authorIsBot: n.author?.__typename === 'Bot' || /\[bot\]$/i.test(n.author?.login ?? ''),
+    mergedById: n.mergedBy?.databaseId ?? null,
+    files: n.files?.nodes?.filter(Boolean).map((f: any) => ({ path: f.path, additions: f.additions, deletions: f.deletions })),
+  };
 }

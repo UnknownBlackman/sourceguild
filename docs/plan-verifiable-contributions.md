@@ -246,7 +246,7 @@ Routing: add `react-router` so profile and project links (`/u/<login>`, `/p/<pro
 Each phase is shippable on its own:
 
 1. **Data foundation**: Prisma migration (§4), the `XpEvent` ledger, `Reputation` as a cache, the `settings/` module, and bounty XP moved onto the ledger. Tests.
-2. **Project onboarding and ingestion**: `projects/` module, admin Projects dashboard and import queue, the `crypto-ecosystems` seed script, webhook generalisation, poller, onboarding check, repo-listed check, verification rules and scoring. Tests with recorded GitHub fixtures.
+2. **Project onboarding and ingestion**: `projects/` module, admin Projects dashboard and import queue, the `crypto-ecosystems` seed script, webhook generalisation, poller, onboarding check, repo-listed check, verification rules and scoring. Tests with recorded GitHub fixtures. _Done: `projects/`, `contributions/` (ingest, sync worker, moderation), Admin → Projects page, `npm run seed:projects`. See `docs/onboarding-projects.md`._
 3. **Contributor experience**: react-router, new landing and nav, Projects pages, Leaderboard, onboarding flow, public profile with contributions, README badge SVG, OG share card. *This is the earliest point where the repositioning is visible.*
 4. **On-chain proofs**: `ContributionRegistry` and Foundry tests, deploy to Base Sepolia, batcher on the admin-set interval, proof endpoint, client-side "Verify" modal.
 5. **Guild Pass and sponsorship**: `GuildPass` and `SponsorPool` contracts and tests, voucher signer, optional mint UI, sync worker, Sponsor page, admin balances.

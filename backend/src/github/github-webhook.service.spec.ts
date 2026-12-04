@@ -37,9 +37,9 @@ function submission(over: any = {}) {
   };
 }
 
-function setup(subs: any[]) {
+function setup(subs: any[], repo: any = { id: 'repo-1', tracked: true, isActive: true, organization: { listed: false } }) {
   const prisma: any = {
-    repository: { findUnique: jest.fn().mockResolvedValue({ id: 'repo-1' }) },
+    repository: { findUnique: jest.fn().mockResolvedValue(repo) },
     submission: {
       findMany: jest.fn().mockResolvedValue(subs),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -49,9 +49,11 @@ function setup(subs: any[]) {
   const submissions: any = { approveUnpaid: jest.fn() };
   const autoRelease: any = { queue: jest.fn() };
   const issueBounties: any = { onIssueComment: jest.fn() };
+  const ingest: any = { ingest: jest.fn().mockResolvedValue({ recorded: true, contributionId: 'c1', xp: 25 }) };
+  const github: any = { prFiles: jest.fn(), readToken: jest.fn() };
   return {
-    service: new GitHubWebhookService(prisma, notifications, submissions, autoRelease, issueBounties),
-    prisma, notifications, submissions, autoRelease,
+    service: new GitHubWebhookService(prisma, notifications, submissions, autoRelease, issueBounties, ingest, github),
+    prisma, notifications, submissions, autoRelease, ingest,
   };
 }
 
@@ -141,5 +143,36 @@ describe('GitHubWebhookService pull_request', () => {
     const { service, autoRelease } = setup([submission()]);
     autoRelease.queue.mockRejectedValueOnce(new Error('rpc down'));
     expect(await service.handle('pull_request', mergedPr())).toContain('will retry');
+  });
+});
+
+describe('GitHubWebhookService contributions', () => {
+  const listedRepo = { id: 'repo-1', tracked: true, isActive: true, fullName: 'Acme/Vault', organization: { listed: true } };
+
+  it('records a contribution for merged PRs on listed projects', async () => {
+    const { service, ingest } = setup([], listedRepo);
+    const result = await service.handle(
+      'pull_request',
+      mergedPr({ id: 777, html_url: 'https://github.com/Acme/Vault/pull/42', title: 'Fix', additions: 10, deletions: 2 }),
+    );
+    expect(result).toContain('+25 XP');
+    expect(ingest.ingest).toHaveBeenCalledWith(
+      expect.objectContaining({ githubPrId: 777, number: 42, authorId: AUTHOR, mergedById: MAINTAINER, baseRef: 'main' }),
+      expect.objectContaining({ repo: listedRepo, source: 'WEBHOOK', defaultBranch: 'main' }),
+    );
+  });
+
+  it('skips repos whose project is not listed', async () => {
+    const { service, ingest } = setup([]);
+    expect(await service.handle('pull_request', mergedPr())).toContain('repo not tracked');
+    expect(ingest.ingest).not.toHaveBeenCalled();
+  });
+
+  it('still runs the bounty flow when recording the contribution fails', async () => {
+    const { service, ingest, autoRelease } = setup([submission()], listedRepo);
+    ingest.ingest.mockRejectedValue(new Error('db down'));
+    const result = await service.handle('pull_request', mergedPr());
+    expect(result).toContain('contribution: error');
+    expect(autoRelease.queue).toHaveBeenCalledWith('sub-1');
   });
 });

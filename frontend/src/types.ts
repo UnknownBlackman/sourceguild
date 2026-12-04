@@ -135,7 +135,7 @@ export interface Reputation {
 }
 
 // UI Types
-export type ViewState = 'landing' | 'marketplace' | 'dashboard' | 'detail' | 'faq' | 'post-bounty' | 'profile' | 'admin';
+export type ViewState = 'landing' | 'marketplace' | 'dashboard' | 'detail' | 'faq' | 'post-bounty' | 'profile' | 'admin' | 'admin-projects';
 
 export interface UserState {
   isConnected: boolean;

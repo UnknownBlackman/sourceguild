@@ -17,7 +17,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:reset": "prisma migrate reset",
     "prisma:studio": "prisma studio",
-    "clean": "rm -rf dist node_modules"
+    "clean": "rm -rf dist node_modules",
+    "seed:projects": "ts-node prisma/seed-projects.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

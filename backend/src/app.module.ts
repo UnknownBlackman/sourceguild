@@ -18,6 +18,9 @@ import { DisputesModule } from './disputes/disputes.module';
 import { GitHubModule } from './github/github.module';
 import { XpModule } from './xp/xp.module';
 import { SettingsModule } from './settings/settings.module';
+import { ContributionsModule } from './contributions/contributions.module';
+import { ContributionSyncModule } from './contributions/contribution-sync.module';
+import { ProjectsModule } from './projects/projects.module';
 
 @Module({
   imports: [
@@ -34,6 +37,9 @@ import { SettingsModule } from './settings/settings.module';
     ReputationModule,
     XpModule,
     SettingsModule,
+    ContributionsModule,
+    ContributionSyncModule,
+    ProjectsModule,
     PaymentsModule,
     BlockchainModule,
     StatsModule,

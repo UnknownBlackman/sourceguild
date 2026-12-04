@@ -1,0 +1,719 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FolderGit2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings2,
+  ShieldAlert,
+  Star,
+  Upload,
+  GitPullRequest,
+} from 'lucide-react';
+import { Badge, Button, EmptyState, Skeleton } from '../components/UIComponents';
+import { useWallet } from '../contexts/WalletContext';
+import api from '../services/api';
+
+// ───────────────────────── types ─────────────────────────
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  slug: string;
+  logo: string | null;
+  description: string | null;
+  githubOrg: string | null;
+  listed: boolean;
+  featured: boolean;
+  soloMaintainer: boolean;
+  tier: number;
+  ecosystems: string[];
+  chains: string[];
+  repos: number;
+  trackedRepos: number;
+  stars: number;
+  appConnected: boolean;
+  pendingChecks: number;
+  lastSyncedAt: string | null;
+  syncErrors: number;
+  contributions: number;
+}
+
+interface RepoRow {
+  id: string;
+  name: string;
+  fullName: string;
+  url: string;
+  language: string | null;
+  stars: number;
+  tracked: boolean;
+  isActive: boolean;
+  installationId: number | null;
+  listedCheckAt: string | null;
+  syncCursor: string | null;
+  lastSyncError: string | null;
+  contributions: number;
+}
+
+interface ContributionRow {
+  id: string;
+  prUrl: string;
+  title: string;
+  mergedAt: string;
+  kind: string;
+  xp: number;
+  status: 'VALID' | 'VOIDED';
+  source: string;
+  voidReason: string | null;
+  repository: { fullName: string };
+  user: { id: string; githubLogin: string | null; walletAddress: string };
+}
+
+interface SettingRow {
+  key: string;
+  description: string;
+  value: number;
+  default: number;
+  min: number;
+  max: number;
+  isDefault: boolean;
+  updatedAt: string | null;
+}
+
+type Tab = 'listed' | 'queue' | 'contributions' | 'settings';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'listed', label: 'Listed' },
+  { id: 'queue', label: 'Import queue' },
+  { id: 'contributions', label: 'Contributions' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const TIERS = [
+  { value: 1, label: 'Tier 1 · 1.5× XP' },
+  { value: 2, label: 'Tier 2 · 1× XP' },
+  { value: 3, label: 'Tier 3 · 0.7× XP' },
+];
+
+const inputCls = 'input-base text-sm';
+
+const ProjectLogo: React.FC<{ name: string; logo: string | null }> = ({ name, logo }) =>
+  logo ? (
+    <img src={logo} alt="" width={40} height={40} className="w-10 h-10 rounded-full object-cover border border-white/10 flex-shrink-0" />
+  ) : (
+    <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 border border-white/10 bg-white/5 text-sm font-semibold text-slate-300">
+      {name.slice(0, 1).toUpperCase()}
+    </div>
+  );
+const errMsg = (e: any, fallback: string) => {
+  const m = e?.response?.data?.message;
+  return Array.isArray(m) ? m.join(', ') : m || fallback;
+};
+const splitTags = (s: string) => s.split(',').map((t) => t.trim()).filter(Boolean);
+const ago = (iso: string | null) => {
+  if (!iso) return 'never';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (mins < 60) return `${Math.max(mins, 0)}m ago`;
+  if (mins < 48 * 60) return `${Math.round(mins / 60)}h ago`;
+  return `${Math.round(mins / 1440)}d ago`;
+};
+
+// ───────────────────────── add projects ─────────────────────────
+
+const AddProjects: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+  const [mode, setMode] = useState<'single' | 'bulk'>('single');
+  const [target, setTarget] = useState('');
+  const [lines, setLines] = useState('');
+  const [tier, setTier] = useState(2);
+  const [ecosystems, setEcosystems] = useState('');
+  const [chains, setChains] = useState('');
+  const [listNow, setListNow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    const tags = { tier, ecosystems: splitTags(ecosystems), chains: splitTags(chains) };
+    try {
+      if (mode === 'single') {
+        const res = await api.admin.projects.import({ target: target.trim(), listed: listNow, ...tags });
+        const p = res.data.project;
+        setMessage({
+          ok: true,
+          text: `${res.data.isNew ? 'Added' : 'Updated'} ${p.name}: ${res.data.reposAdded} new repos${listNow ? ', listed' : ', in the import queue'}.`,
+        });
+        setTarget('');
+      } else {
+        const res = await api.admin.projects.bulk({ lines: lines.split('\n'), ...tags });
+        const failed = res.data.results.filter((r: any) => !r.ok);
+        setMessage({
+          ok: failed.length === 0,
+          text:
+            `Imported ${res.data.imported} into the import queue.` +
+            (failed.length ? ` Failed: ${failed.map((f: any) => `${f.target} (${f.error})`).join('; ')}` : ''),
+        });
+        if (!failed.length) setLines('');
+      }
+      onDone();
+    } catch (err) {
+      setMessage({ ok: false, text: errMsg(err, 'Import failed') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="panel mb-6 space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h2 className="t-card-title flex items-center gap-2">
+          <Plus className="w-4 h-4" /> Add projects
+        </h2>
+        <div className="flex gap-1">
+          {(['single', 'bulk'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium ${mode === m ? 'text-white bg-white/6' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              {m === 'single' ? 'One' : 'Bulk'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {mode === 'single' ? (
+        <label className="block">
+          <span className="t-meta">GitHub org, user or repo</span>
+          <input
+            className={`${inputCls} mt-1 w-full`}
+            placeholder="https://github.com/foundry-rs  or  OpenZeppelin/openzeppelin-contracts"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            required
+          />
+        </label>
+      ) : (
+        <label className="block">
+          <span className="t-meta">One per line (max 100). Lines starting with # are ignored. Bulk imports go to the import queue.</span>
+          <textarea
+            className={`${inputCls} mt-1 w-full font-mono`}
+            rows={6}
+            placeholder={'ethereum\nfoundry-rs\nuniswap/v4-core'}
+            value={lines}
+            onChange={(e) => setLines(e.target.value)}
+            required
+          />
+        </label>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block">
+          <span className="t-meta">Tier</span>
+          <select className={`${inputCls} mt-1 w-full`} value={tier} onChange={(e) => setTier(Number(e.target.value))}>
+            {TIERS.map((t) => (
+              <option key={t.value} value={t.value}>{t.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="t-meta">Ecosystems (comma-separated)</span>
+          <input className={`${inputCls} mt-1 w-full`} placeholder="ethereum, defi" value={ecosystems} onChange={(e) => setEcosystems(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="t-meta">Chains (comma-separated)</span>
+          <input className={`${inputCls} mt-1 w-full`} placeholder="base, optimism" value={chains} onChange={(e) => setChains(e.target.value)} />
+        </label>
+      </div>
+
+      <div className="flex items-center gap-4 flex-wrap">
+        {mode === 'single' && (
+          <label className="flex items-center gap-2 t-body-sm cursor-pointer">
+            <input type="checkbox" checked={listNow} onChange={(e) => setListNow(e.target.checked)} />
+            List now (skip the import queue)
+          </label>
+        )}
+        <Button type="submit" size="sm" isLoading={busy} icon={mode === 'single' ? <Plus className="w-3.5 h-3.5" /> : <Upload className="w-3.5 h-3.5" />}>
+          {mode === 'single' ? 'Import' : 'Import all'}
+        </Button>
+        {message && (
+          <span className="t-meta" style={{ color: message.ok ? 'var(--ok)' : 'var(--danger)' }}>
+            {message.text}
+          </span>
+        )}
+      </div>
+      <p className="t-meta">
+        New repos start tracked if they aren't forks or archived and were pushed to in the last year. Nothing earns XP until the project is listed.
+      </p>
+    </form>
+  );
+};
+
+// ───────────────────────── project row ─────────────────────────
+
+const ProjectCard: React.FC<{ project: ProjectRow; onChanged: () => void }> = ({ project, onChanged }) => {
+  const [open, setOpen] = useState(false);
+  const [repos, setRepos] = useState<RepoRow[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ecosystems, setEcosystems] = useState(project.ecosystems.join(', '));
+
+  const loadRepos = useCallback(async () => {
+    const res = await api.admin.projects.get(project.id);
+    setRepos(res.data.repositories);
+  }, [project.id]);
+
+  useEffect(() => {
+    if (open && !repos) loadRepos().catch((e) => setError(errMsg(e, 'Failed to load repos')));
+  }, [open, repos, loadRepos]);
+
+  const run = async (label: string, fn: () => Promise<unknown>, reloadRepos = false) => {
+    setBusy(label);
+    setError(null);
+    try {
+      await fn();
+      if (reloadRepos || open) await loadRepos();
+      onChanged();
+    } catch (e) {
+      setError(errMsg(e, 'Action failed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const update = (data: Parameters<typeof api.admin.projects.update>[1]) =>
+    run('update', () => api.admin.projects.update(project.id, data));
+
+  return (
+    <div className="panel space-y-3">
+      <div className="flex items-start gap-3 flex-wrap">
+        <button onClick={() => setOpen(!open)} className="mt-2 text-slate-500 hover:text-slate-200" aria-label="Show repositories">
+          {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        </button>
+        <ProjectLogo name={project.name} logo={project.logo} />
+        <div className="flex-1 min-w-[14rem]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="t-card-title">{project.name}</span>
+            {project.githubOrg && (
+              <a href={`https://github.com/${project.githubOrg}`} target="_blank" rel="noreferrer" className="t-meta hover:text-slate-200 inline-flex items-center gap-1">
+                {project.githubOrg} <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {project.listed ? <Badge type="success">Listed</Badge> : <Badge>Queued</Badge>}
+            {project.featured && <Badge type="purple">Featured</Badge>}
+            {project.appConnected ? <Badge type="blue">App</Badge> : <Badge>Polling</Badge>}
+          </div>
+          {project.description && <p className="t-body-sm mt-1 line-clamp-2">{project.description}</p>}
+          <p className="t-meta mt-1 flex items-center gap-3 flex-wrap">
+            <span>{project.trackedRepos}/{project.repos} repos tracked</span>
+            <span className="inline-flex items-center gap-1"><Star className="w-3 h-3" />{project.stars.toLocaleString()}</span>
+            <span className="inline-flex items-center gap-1"><GitPullRequest className="w-3 h-3" />{project.contributions} verified</span>
+            {project.listed && <span>synced {ago(project.lastSyncedAt)}</span>}
+            {project.pendingChecks > 0 && <span style={{ color: 'var(--warn, #f59e0b)' }}>{project.pendingChecks} repo checks pending</span>}
+            {project.syncErrors > 0 && (
+              <span className="inline-flex items-center gap-1" style={{ color: 'var(--danger)' }}>
+                <AlertTriangle className="w-3 h-3" /> {project.syncErrors} sync errors
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            className={inputCls}
+            value={project.tier}
+            onChange={(e) => update({ tier: Number(e.target.value) })}
+            disabled={busy !== null}
+            aria-label="Tier"
+          >
+            {TIERS.map((t) => (
+              <option key={t.value} value={t.value}>{t.label}</option>
+            ))}
+          </select>
+          <Button
+            size="sm"
+            variant={project.listed ? 'outline' : 'primary'}
+            isLoading={busy === 'update'}
+            onClick={() => update({ listed: !project.listed })}
+          >
+            {project.listed ? 'Unlist' : 'List'}
+          </Button>
+        </div>
+      </div>
+
+      {error && <p className="t-meta" style={{ color: 'var(--danger)' }}>{error}</p>}
+
+      {open && (
+        <div className="space-y-4 pl-7">
+          <div className="flex items-end gap-3 flex-wrap">
+            <label className="block flex-1 min-w-[14rem]">
+              <span className="t-meta">Ecosystems</span>
+              <input className={`${inputCls} mt-1 w-full`} value={ecosystems} onChange={(e) => setEcosystems(e.target.value)} />
+            </label>
+            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => update({ ecosystems: splitTags(ecosystems) })}>
+              Save
+            </Button>
+            <label className="flex items-center gap-2 t-body-sm cursor-pointer">
+              <input type="checkbox" checked={project.featured} onChange={(e) => update({ featured: e.target.checked })} />
+              Featured
+            </label>
+            <label className="flex items-center gap-2 t-body-sm cursor-pointer" title="Count PRs merged by their own author (projects with a single maintainer)">
+              <input type="checkbox" checked={project.soloMaintainer} onChange={(e) => update({ soloMaintainer: e.target.checked })} />
+              Solo maintainer
+            </label>
+            <Button size="sm" variant="ghost" icon={<RefreshCw className="w-3.5 h-3.5" />} isLoading={busy === 'refresh'}
+              onClick={() => run('refresh', () => api.admin.projects.refresh(project.id), true)}>
+              Refresh from GitHub
+            </Button>
+            {project.syncErrors > 0 && (
+              <Button size="sm" variant="ghost" icon={<RotateCcw className="w-3.5 h-3.5" />} isLoading={busy === 'resync'}
+                onClick={() => run('resync', () => api.admin.projects.resync(project.id), true)}>
+                Retry sync
+              </Button>
+            )}
+          </div>
+
+          {repos === null ? (
+            <Skeleton className="h-24 w-full" />
+          ) : (
+            <div className="divide-y divide-white/5 rounded-lg border border-white/5">
+              {repos.map((r) => (
+                <div key={r.id} className="flex items-center gap-3 px-3 py-2 flex-wrap">
+                  <input
+                    type="checkbox"
+                    checked={r.tracked}
+                    disabled={busy !== null}
+                    onChange={(e) => run(`repo:${r.id}`, () => api.admin.projects.setRepoTracked(project.id, r.id, e.target.checked), true)}
+                    aria-label={`Track ${r.fullName}`}
+                  />
+                  <a href={r.url} target="_blank" rel="noreferrer" className="t-body-sm hover:text-white flex-1 min-w-[12rem]">
+                    {r.fullName}
+                  </a>
+                  <span className="t-meta w-24">{r.language ?? '—'}</span>
+                  <span className="t-meta w-16 inline-flex items-center gap-1"><Star className="w-3 h-3" />{r.stars}</span>
+                  <span className="t-meta w-20">{r.contributions} PRs</span>
+                  <span className="t-meta w-40">
+                    {!r.tracked ? 'not tracked'
+                      : !project.listed ? 'waits for listing'
+                      : !r.listedCheckAt ? 'history check pending'
+                      : r.installationId ? 'webhooks'
+                      : `polled ${ago(r.syncCursor)}`}
+                  </span>
+                  {r.lastSyncError && (
+                    <span className="t-meta w-full" style={{ color: 'var(--danger)' }}>{r.lastSyncError}</span>
+                  )}
+                </div>
+              ))}
+              {repos.length === 0 && <p className="t-meta px-3 py-3">No public repositories.</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ProjectsTab: React.FC<{ listed: boolean }> = ({ listed }) => {
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await api.admin.projects.list({ listed, search: query || undefined, limit: 100 });
+      setProjects(res.data.data);
+      setTotal(res.data.total);
+    } catch (e) {
+      setError(errMsg(e, 'Failed to load projects'));
+      setProjects([]);
+    }
+  }, [listed, query]);
+
+  useEffect(() => {
+    setProjects(null);
+    load();
+  }, [load]);
+
+  return (
+    <>
+      <AddProjects onDone={load} />
+      <form
+        className="flex items-center gap-2 mb-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery(search.trim());
+        }}
+      >
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input className={`${inputCls} w-full pl-9`} placeholder="Search name, slug or ecosystem" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <span className="t-meta">{total} {listed ? 'listed' : 'queued'}</span>
+      </form>
+      {error && <p className="t-body-sm mb-4" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {projects === null ? (
+        <div className="space-y-3">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : projects.length === 0 ? (
+        <EmptyState
+          icon={<FolderGit2 className="w-6 h-6" />}
+          title={listed ? 'No listed projects' : 'Import queue is empty'}
+          description={
+            listed
+              ? 'List projects from the import queue. Only listed projects earn contributors XP.'
+              : 'Add projects above, or seed the queue with `npm run seed:projects` in the backend.'
+          }
+        />
+      ) : (
+        <div className="space-y-3">
+          {projects.map((p) => (
+            <ProjectCard key={p.id} project={p} onChanged={load} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
+// ───────────────────────── contributions ─────────────────────────
+
+const ContributionsTab: React.FC = () => {
+  const [rows, setRows] = useState<ContributionRow[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<'' | 'VALID' | 'VOIDED'>('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await api.admin.contributions.list({ search: query || undefined, status: status || undefined, limit: 100 });
+      setRows(res.data.data);
+    } catch (e) {
+      setError(errMsg(e, 'Failed to load contributions'));
+      setRows([]);
+    }
+  }, [query, status]);
+
+  useEffect(() => {
+    setRows(null);
+    load();
+  }, [load]);
+
+  const act = async (row: ContributionRow) => {
+    setError(null);
+    let fn: () => Promise<unknown>;
+    if (row.status === 'VALID') {
+      const reason = window.prompt(`Void ${row.repository.fullName}#${row.prUrl.split('/').pop()}? Its ${row.xp} XP is reversed. Reason:`);
+      if (!reason || reason.trim().length < 5) return;
+      fn = () => api.admin.contributions.void(row.id, reason.trim());
+    } else {
+      fn = () => api.admin.contributions.restore(row.id);
+    }
+    setBusy(row.id);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setError(errMsg(e, 'Action failed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <>
+      <form
+        className="flex items-center gap-2 mb-4 flex-wrap"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery(search.trim());
+        }}
+      >
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input className={`${inputCls} w-full pl-9`} placeholder="GitHub login, wallet, repo or PR" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as any)}>
+          <option value="">All</option>
+          <option value="VALID">Valid</option>
+          <option value="VOIDED">Voided</option>
+        </select>
+      </form>
+      {error && <p className="t-body-sm mb-4" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {rows === null ? (
+        <Skeleton className="h-48 w-full" />
+      ) : rows.length === 0 ? (
+        <EmptyState icon={<GitPullRequest className="w-6 h-6" />} title="No contributions" description="Verified PRs from SourceGuild users on listed projects show up here." />
+      ) : (
+        <div className="panel divide-y divide-white/5 p-0">
+          {rows.map((c) => (
+            <div key={c.id} className="flex items-center gap-3 px-4 py-2.5 flex-wrap">
+              <div className="flex-1 min-w-[16rem]">
+                <a href={c.prUrl} target="_blank" rel="noreferrer" className="t-body-sm hover:text-white">
+                  {c.title}
+                </a>
+                <p className="t-meta">
+                  {c.repository.fullName} · {c.user.githubLogin ?? c.user.walletAddress.slice(0, 8)} · merged{' '}
+                  {new Date(c.mergedAt).toLocaleDateString()} · {c.source.toLowerCase().replace(/_/g, ' ')}
+                  {c.voidReason && <span style={{ color: 'var(--danger)' }}> · voided: {c.voidReason}</span>}
+                </p>
+              </div>
+              <Badge type={c.kind === 'CODE' ? 'blue' : c.kind === 'TESTS' ? 'purple' : 'default'}>{c.kind}</Badge>
+              <span className="t-mono w-16 text-right">{c.xp} XP</span>
+              <Button size="sm" variant={c.status === 'VALID' ? 'danger' : 'outline'} isLoading={busy === c.id} onClick={() => act(c)}>
+                {c.status === 'VALID' ? 'Void' : 'Restore'}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
+// ───────────────────────── settings ─────────────────────────
+
+const SettingField: React.FC<{ setting: SettingRow; onSaved: (s: SettingRow) => void }> = ({ setting, onSaved }) => {
+  const [value, setValue] = useState(String(setting.value));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => setValue(String(setting.value)), [setting.value]);
+
+  const save = async (reset = false) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = reset ? await api.admin.settings.reset(setting.key) : await api.admin.settings.set(setting.key, Number(value));
+      onSaved(res.data);
+    } catch (e) {
+      setError(errMsg(e, 'Save failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dirty = value !== String(setting.value);
+  return (
+    <div className="flex items-start gap-4 px-4 py-3 flex-wrap">
+      <div className="flex-1 min-w-[16rem]">
+        <p className="t-body-sm" style={{ color: 'var(--ink-2)' }}>{setting.description}</p>
+        <p className="t-meta t-mono">
+          {setting.key} · default {setting.default} · {setting.min}–{setting.max}
+          {!setting.isDefault && setting.updatedAt && ` · changed ${ago(setting.updatedAt)}`}
+        </p>
+        {error && <p className="t-meta" style={{ color: 'var(--danger)' }}>{error}</p>}
+      </div>
+      <input
+        type="number"
+        className={`${inputCls} w-28`}
+        min={setting.min}
+        max={setting.max}
+        step={1}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <Button size="sm" disabled={!dirty} isLoading={busy} onClick={() => save()}>Save</Button>
+      <Button size="sm" variant="ghost" disabled={setting.isDefault || busy} onClick={() => save(true)}>Reset</Button>
+    </div>
+  );
+};
+
+const SettingsTab: React.FC = () => {
+  const [settings, setSettings] = useState<SettingRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.admin.settings
+      .list()
+      .then((res) => setSettings(res.data))
+      .catch((e) => {
+        setError(errMsg(e, 'Failed to load settings'));
+        setSettings([]);
+      });
+  }, []);
+
+  return (
+    <>
+      <p className="t-body-sm mb-4">Changes apply to the background jobs within a minute, without a restart.</p>
+      {error && <p className="t-body-sm mb-4" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {settings === null ? (
+        <Skeleton className="h-48 w-full" />
+      ) : (
+        <div className="panel divide-y divide-white/5 p-0">
+          {settings.map((s) => (
+            <SettingField key={s.key} setting={s} onSaved={(n) => setSettings((all) => all!.map((x) => (x.key === n.key ? n : x)))} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
+// ───────────────────────── page ─────────────────────────
+
+export const AdminProjects: React.FC = () => {
+  const { user } = useWallet();
+  const role = (user.user as any)?.role as string | undefined;
+  const isAdmin = role === 'ADMIN' || role === 'MODERATOR';
+  const [tab, setTab] = useState<Tab>('listed');
+
+  if (!isAdmin) {
+    return (
+      <div className="page-wrapper" style={{ paddingTop: '4rem' }}>
+        <EmptyState
+          icon={<ShieldAlert className="w-6 h-6" />}
+          title="Admins only"
+          description="This page is for platform admins. Sign in with an admin or moderator account."
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-wrapper" style={{ paddingTop: '4rem' }}>
+      <div className="page-header">
+        <h1 className="t-page-title flex items-center gap-3">
+          {tab === 'settings' ? <Settings2 className="w-7 h-7 text-violet-400" /> : <FolderGit2 className="w-7 h-7 text-violet-400" />}
+          Projects
+        </h1>
+        <p className="t-body mt-1">
+          Onboard open-source projects. Merged PRs by SourceGuild users in listed projects become verified contributions and earn XP.
+        </p>
+      </div>
+
+      <div className="flex gap-1 mb-6 flex-wrap">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={[
+              'px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
+              tab === t.id ? 'text-white bg-white/6' : 'text-slate-400 hover:text-slate-200 hover:bg-white/4',
+            ].join(' ')}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'listed' && <ProjectsTab key="listed" listed />}
+      {tab === 'queue' && <ProjectsTab key="queue" listed={false} />}
+      {tab === 'contributions' && <ContributionsTab />}
+      {tab === 'settings' && <SettingsTab />}
+    </div>
+  );
+};
