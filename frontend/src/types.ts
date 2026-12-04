@@ -135,7 +135,6 @@ export interface Reputation {
 }
 
 // UI Types
-export type ViewState = 'landing' | 'marketplace' | 'dashboard' | 'detail' | 'faq' | 'post-bounty' | 'profile' | 'admin' | 'admin-projects';
 
 export interface UserState {
   isConnected: boolean;
@@ -195,4 +194,117 @@ export function formatBountyForUI(bounty: Bounty) {
     applicants: 0,
     status: statusDisplay,
   };
+}
+// ───────────────────────── verified contributions ─────────────────────────
+
+export interface Tier {
+  tier: number;
+  label: string;
+  minLevel: number;
+}
+
+export interface PublicUser {
+  id: string;
+  name?: string | null;
+  avatar?: string | null;
+  githubLogin?: string | null;
+  walletAddress: string;
+  bio?: string | null;
+  createdAt?: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  website: string | null;
+  logo: string | null;
+  githubOrg: string | null;
+  tier: number;
+  ecosystems: string[];
+  chains: string[];
+  featured: boolean;
+  repos: number;
+  stars: number;
+  languages: string[];
+  contributions: number;
+  contributors: number;
+}
+
+export type ContributionKind = 'CODE' | 'DOCS' | 'TESTS';
+
+export interface Contribution {
+  id: string;
+  prNumber: number;
+  prUrl: string;
+  title: string;
+  mergedAt: string;
+  additions?: number;
+  deletions?: number;
+  kind: ContributionKind;
+  xp: number;
+  leafHash?: string | null;
+  proofBatchId?: string | null;
+  bountyId?: string | null;
+  repository: {
+    id?: string;
+    fullName: string;
+    url?: string;
+    organization?: { id: string; name: string; slug: string; logo: string | null };
+  };
+  user?: Pick<PublicUser, 'id' | 'name' | 'githubLogin' | 'avatar'>;
+}
+
+export interface ProjectDetailData extends Omit<ProjectSummary, 'repos' | 'stars' | 'languages'> {
+  repositories: {
+    id: string;
+    name: string;
+    fullName: string;
+    url: string;
+    description: string | null;
+    language: string | null;
+    stars: number;
+    forks: number;
+  }[];
+  contributions: number;
+  openBounties: number;
+  topContributors: { user: Pick<PublicUser, 'id' | 'name' | 'githubLogin' | 'avatar'>; xp: number; contributions: number }[];
+  recentContributions: Contribution[];
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  user: PublicUser;
+  xp: number;
+  contributions: number;
+  projects: number;
+  level: number;
+  tier: Tier;
+}
+
+export interface PassportData {
+  user: PublicUser;
+  xp: number;
+  level: number;
+  tier: Tier;
+  levelFloor: number;
+  nextLevelAt: number | null;
+  rank: number | null;
+  contributions: number;
+  projectsCount: number;
+  completedBounties: number;
+  badges: string[];
+  projects: { id: string; slug: string; name: string; logo: string | null; xp: number; contributions: number }[];
+  activity: { date: string; count: number }[];
+}
+
+export interface PlatformOverview {
+  projects: number;
+  repos: number;
+  verifiedContributions: number;
+  contributors: number;
+  xpAwarded: number;
+  openBounties: number;
+  openBountyValue: number;
 }

@@ -21,6 +21,8 @@ import { SettingsModule } from './settings/settings.module';
 import { ContributionsModule } from './contributions/contributions.module';
 import { ContributionSyncModule } from './contributions/contribution-sync.module';
 import { ProjectsModule } from './projects/projects.module';
+import { LeaderboardModule } from './leaderboard/leaderboard.module';
+import { PassportModule } from './passport/passport.module';
 
 @Module({
   imports: [
@@ -40,6 +42,8 @@ import { ProjectsModule } from './projects/projects.module';
     ContributionsModule,
     ContributionSyncModule,
     ProjectsModule,
+    LeaderboardModule,
+    PassportModule,
     PaymentsModule,
     BlockchainModule,
     StatsModule,

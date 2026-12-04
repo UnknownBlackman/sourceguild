@@ -60,6 +60,8 @@ async function bootstrap() {
     .addTag('xp', 'XP ledger')
     .addTag('projects', 'Listed open-source projects')
     .addTag('contributions', 'Verified contributions')
+    .addTag('leaderboard', 'Contributor rankings')
+    .addTag('passport', 'Public contributor records and badges')
     .addTag('admin', 'Platform administration')
     .addTag('payments', 'Payment history and receipts')
     .build();

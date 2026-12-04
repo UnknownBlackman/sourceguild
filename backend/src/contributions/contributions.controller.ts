@@ -28,6 +28,12 @@ export class ContributionsController {
     return this.contributions.onboardingStatus(req.user.sub);
   }
 
+  @Get('recent')
+  @ApiOperation({ summary: 'Latest verified contributions (public)' })
+  recent(@Query('limit') limit = 12) {
+    return this.contributions.recent(+limit || 12);
+  }
+
   @Get('user/:userId')
   @ApiOperation({ summary: "A user's verified contributions (public)" })
   forUser(@Param('userId', ParseUUIDPipe) userId: string, @Query('page') page = 1, @Query('limit') limit = 30) {

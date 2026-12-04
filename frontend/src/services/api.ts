@@ -161,7 +161,21 @@ class ApiClient {
   contributions = {
     forUser: (userId: string, page = 1, limit = 30) =>
       this.client.get(`/contributions/user/${userId}`, { params: { page, limit } }),
+    recent: (limit = 12) => this.client.get('/contributions/recent', { params: { limit } }),
     onboarding: () => this.client.get('/contributions/me/onboarding'),
+  };
+
+  leaderboard = {
+    get: (params: { window?: 'all' | '30d'; project?: string; ecosystem?: string; page?: number; limit?: number }) =>
+      this.client.get('/leaderboard', { params }),
+    rank: (userId: string, params: { window?: 'all' | '30d'; project?: string; ecosystem?: string }) =>
+      this.client.get(`/leaderboard/rank/${userId}`, { params }),
+  };
+
+  /** Public contributor records, by GitHub login or wallet address. */
+  passport = {
+    get: (handle: string) => this.client.get(`/passport/${encodeURIComponent(handle)}`),
+    badgeUrl: (handle: string) => `${API_BASE}/badge/${encodeURIComponent(handle)}.svg`,
   };
 
   // Admin: projects, contributions, settings, XP
@@ -238,6 +252,8 @@ class ApiClient {
 
   // Stats endpoints (for Dashboard)
   stats = {
+    overview: () => this.client.get('/stats/overview'),
+
     getDashboard: () => this.client.get('/stats/dashboard'),
     
     getEarningsHistory: (months = 7) => 

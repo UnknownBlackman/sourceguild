@@ -221,7 +221,7 @@ export class ProjectsService {
     const repoIds = org.repositories.map((r) => r.id);
     const valid = { repositoryId: { in: repoIds }, status: ContributionStatus.VALID };
 
-    const [top, recent, openBounties, contributors] = await Promise.all([
+    const [top, recent, openBounties, contributors, contributions] = await Promise.all([
       this.prisma.contribution.groupBy({
         by: ['userId'],
         where: valid,
@@ -242,6 +242,7 @@ export class ProjectsService {
       }),
       this.prisma.bounty.count({ where: { repositoryId: { in: repoIds }, status: BountyStatus.OPEN } }),
       this.contributorCounts([org.id]),
+      this.prisma.contribution.count({ where: valid }),
     ]);
     const users = await this.prisma.user.findMany({
       where: { id: { in: top.map((t) => t.userId) } },
@@ -252,6 +253,7 @@ export class ProjectsService {
     return {
       ...org,
       contributors: contributors.get(org.id) ?? 0,
+      contributions,
       openBounties,
       topContributors: top.map((t) => ({ user: byId.get(t.userId), xp: t._sum.xp ?? 0, contributions: t._count._all })),
       recentContributions: recent,

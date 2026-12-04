@@ -591,7 +591,9 @@ const SettingField: React.FC<{ setting: SettingRow; onSaved: (s: SettingRow) => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => setValue(String(setting.value)), [setting.value]);
+  useEffect(() => {
+    setValue(String(setting.value));
+  }, [setting.value]);
 
   const save = async (reset = false) => {
     setBusy(true);

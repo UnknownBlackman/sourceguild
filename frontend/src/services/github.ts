@@ -29,7 +29,7 @@ export async function completeGitHubLinkFromUrl(): Promise<{ login: string } | {
   const state = params.get('state');
   const expected = sessionStorage.getItem(STATE_KEY);
   sessionStorage.removeItem(STATE_KEY);
-  window.history.replaceState({ view: 'profile' }, '', '?view=profile');
+  window.history.replaceState(null, '', '/settings');
 
   if (params.get('error')) return { error: params.get('error_description') || 'GitHub authorization was cancelled' };
   // The state check stops another site from linking its GitHub account to this wallet.

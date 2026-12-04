@@ -49,6 +49,19 @@ export class ContributionsService {
     return { data, total, page: Math.max(page, 1), limit: take };
   }
 
+  /** Latest verified contributions across listed projects, for the landing page feed. */
+  async recent(limit = 12) {
+    return this.prisma.contribution.findMany({
+      where: { status: ContributionStatus.VALID, repository: { organization: { listed: true } } },
+      orderBy: { mergedAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), 50),
+      select: {
+        ...PUBLIC_SELECT,
+        user: { select: { id: true, name: true, githubLogin: true, avatar: true } },
+      },
+    });
+  }
+
   /** Progress of the one-time check of tracked repos, shown after linking GitHub. */
   async onboardingStatus(userId: string) {
     const [user, found, rep] = await Promise.all([

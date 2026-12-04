@@ -3,19 +3,18 @@ import { motion } from 'framer-motion';
 import { Menu, X, Bell } from 'lucide-react';
 import { BrandMark, Wordmark } from './Brand';
 import { Button } from './UIComponents';
-import { ViewState } from '../types';
+import { useLocation, useNavigate } from 'react-router';
+import { handleOf, paths } from '../lib/paths';
 import { useWallet } from '../contexts/WalletContext';
 import { useNotifications } from '../hooks/useNotifications';
 import { formatDistanceToNow } from 'date-fns';
 
 const MotionDiv = motion.div as any;
 
-interface NavbarProps {
-  currentView: ViewState;
-  onChangeView: (view: ViewState) => void;
-}
-
-export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => {
+export const Navbar: React.FC = () => {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const onChangeView = (to: string) => navigate(to);
   const { isConnected, isAuthenticated, user } = useWallet();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = React.useState(false);
@@ -34,22 +33,29 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
   ) => {
     await markAsRead(id);
     setIsNotificationsOpen(false);
-    if (entityType === 'BOUNTY') onChangeView('dashboard');
+    if (entityType === 'BOUNTY' || entityType === 'SUBMISSION' || entityType === 'PAYMENT') onChangeView(paths.dashboard);
   };
 
   const role = user.user?.role;
-  const navLinks: { id: ViewState; label: string }[] = [
-    { id: 'landing', label: 'Home' },
-    { id: 'marketplace', label: 'Explore' },
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'faq', label: 'FAQ' },
-    ...(role === 'ADMIN' || role === 'MODERATOR'
-      ? [
-          { id: 'admin-projects' as ViewState, label: 'Projects' },
-          { id: 'admin' as ViewState, label: 'Disputes' },
-        ]
-      : []),
+  const isAdmin = role === 'ADMIN' || role === 'MODERATOR';
+  const navLinks: { id: string; label: string }[] = [
+    { id: paths.projects, label: 'Projects' },
+    { id: paths.leaderboard, label: 'Leaderboard' },
+    { id: paths.bounties, label: 'Bounties' },
+    ...(isConnected && isAuthenticated ? [{ id: paths.dashboard, label: 'Dashboard' }] : []),
+    { id: paths.faq, label: 'FAQ' },
+    ...(isAdmin ? [{ id: paths.adminProjects, label: 'Admin' }] : []),
   ];
+  /** Active for the section, e.g. /projects/foo highlights Projects; /admin/* highlights Admin. */
+  const isActive = (to: string) =>
+    to === paths.adminProjects ? pathname.startsWith('/admin') : pathname === to || pathname.startsWith(`${to}/`);
+
+  // Primary action: your passport once GitHub is linked; otherwise, get verified.
+  const githubLogin = user.user?.githubLogin;
+  const cta =
+    isAuthenticated && githubLogin
+      ? { label: 'My passport', to: paths.user(handleOf(user.user)) }
+      : { label: 'Get verified', to: paths.welcome };
 
   return (
     <nav
@@ -67,7 +73,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
 
           {/* Logo */}
           <button
-            onClick={() => onChangeView('landing')}
+            onClick={() => onChangeView(paths.home)}
             className="flex items-center gap-2.5 group"
           >
             <BrandMark size={30} className="transition-transform duration-300 group-hover:rotate-[-12deg]" />
@@ -88,11 +94,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
                 onClick={() => onChangeView(link.id)}
                 className={[
                   'relative px-3.5 py-2 text-[0.875rem] font-medium transition-colors duration-150',
-                  currentView === link.id ? 'text-white' : 'text-slate-400 hover:text-slate-200',
+                  isActive(link.id) ? 'text-white' : 'text-slate-400 hover:text-slate-200',
                 ].join(' ')}
               >
                 {link.label}
-                {currentView === link.id && (
+                {isActive(link.id) && (
                   <MotionDiv
                     layoutId="nav-indicator"
                     className="absolute left-1/2 -bottom-[7px] w-[5px] h-[5px] -translate-x-1/2 rotate-45"
@@ -198,13 +204,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
               </div>
             )}
 
-            {/* Post Bounty CTA */}
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => onChangeView('post-bounty')}
-            >
-              Post Bounty
+            <Button variant="primary" size="sm" onClick={() => onChangeView(cta.to)}>
+              {cta.label}
             </Button>
 
             {/* Wallet Connect */}
@@ -250,7 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
                 onClick={() => { onChangeView(link.id); setIsMobileMenuOpen(false); }}
                 className={[
                   'block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
-                  currentView === link.id
+                  isActive(link.id)
                     ? 'text-white bg-white/6'
                     : 'text-slate-400 hover:text-white hover:bg-white/4',
                 ].join(' ')}
@@ -263,9 +264,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
                 variant="primary"
                 size="sm"
                 className="w-full"
-                onClick={() => { onChangeView('post-bounty'); setIsMobileMenuOpen(false); }}
+                onClick={() => { onChangeView(cta.to); setIsMobileMenuOpen(false); }}
               >
-                Post Bounty
+                {cta.label}
               </Button>
             </div>
           </div>
