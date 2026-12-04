@@ -241,6 +241,11 @@ class ApiClient {
       anchorNow: () => this.client.post('/admin/proofs/anchor-now'),
       retry: (id: string) => this.client.post(`/admin/proofs/${id}/retry`),
     },
+    users: {
+      search: (search?: string, page = 1) => this.client.get('/admin/users', { params: { search, page } }),
+      recheck: (id: string) => this.client.post(`/admin/users/${id}/recheck`),
+      voidAll: (id: string, reason: string) => this.client.post(`/admin/users/${id}/void-contributions`, { reason }),
+    },
     xp: {
       adjust: (userId: string, amount: number, note: string) => this.client.post('/xp/adjust', { userId, amount, note }),
     },

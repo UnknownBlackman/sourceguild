@@ -86,12 +86,13 @@ interface SettingRow {
   updatedAt: string | null;
 }
 
-type Tab = 'listed' | 'queue' | 'contributions' | 'proofs' | 'pass' | 'settings';
+type Tab = 'listed' | 'queue' | 'contributions' | 'users' | 'proofs' | 'pass' | 'settings';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'listed', label: 'Listed' },
   { id: 'queue', label: 'Import queue' },
   { id: 'contributions', label: 'Contributions' },
+  { id: 'users', label: 'Users' },
   { id: 'proofs', label: 'Proofs' },
   { id: 'pass', label: 'Guild Pass' },
   { id: 'settings', label: 'Settings' },
@@ -587,6 +588,161 @@ const ContributionsTab: React.FC = () => {
   );
 };
 
+// ───────────────────────── users ─────────────────────────
+
+interface AdminUserRow {
+  id: string;
+  name: string | null;
+  githubLogin: string | null;
+  walletAddress: string;
+  role: string;
+  createdAt: string;
+  onboardingCheckStatus: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | null;
+  onboardingCheckAt: string | null;
+  reputation: { points: number; level: number; contributions: number; projectsCount: number } | null;
+  guildPass: { tokenId: string } | null;
+  voidedContributions: number;
+}
+
+const CHECK_BADGE: Record<string, 'success' | 'warning' | 'red' | 'default'> = {
+  DONE: 'success',
+  PENDING: 'warning',
+  RUNNING: 'warning',
+  FAILED: 'red',
+};
+
+const UserRow: React.FC<{ u: AdminUserRow; onChanged: () => void }> = ({ u, onChanged }) => {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const handle = u.githubLogin || u.walletAddress;
+
+  const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(key);
+    setMessage(null);
+    try {
+      await fn();
+      setMessage({ ok: true, text: ok });
+      onChanged();
+    } catch (e) {
+      setMessage({ ok: false, text: errMsg(e, 'Action failed') });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const adjust = () => {
+    const n = Number(amount);
+    if (!Number.isInteger(n) || n === 0 || note.trim().length < 5) {
+      setMessage({ ok: false, text: 'Enter a whole, non-zero amount and a reason of at least 5 characters.' });
+      return;
+    }
+    run('adjust', () => api.admin.xp.adjust(u.id, n, note.trim()), `${n > 0 ? 'Added' : 'Removed'} ${Math.abs(n)} XP.`).then(() => {
+      setAmount('');
+      setNote('');
+    });
+  };
+
+  const voidAll = () => {
+    const reason = window.prompt(`Void all ${u.reputation?.contributions ?? 0} verified contributions of ${handle}? Their XP is reversed. Reason:`);
+    if (!reason || reason.trim().length < 5) return;
+    run('void', () => api.admin.users.voidAll(u.id, reason.trim()), 'Contributions voided.');
+  };
+
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-3 flex-wrap">
+        <button onClick={() => setOpen(!open)} className="text-slate-500 hover:text-slate-200" aria-label="Show actions">
+          {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        </button>
+        <a href={`/u/${encodeURIComponent(handle)}`} target="_blank" rel="noreferrer" className="t-body-sm hover:text-white min-w-[10rem]">
+          {u.githubLogin ? `@${u.githubLogin}` : u.name || short(u.walletAddress)}
+        </a>
+        <span className="t-mono text-[11px]">{short(u.walletAddress)}</span>
+        {u.role !== 'CONTRIBUTOR' && <Badge type="purple">{u.role}</Badge>}
+        {u.onboardingCheckStatus && <Badge type={CHECK_BADGE[u.onboardingCheckStatus]}>check {u.onboardingCheckStatus.toLowerCase()}</Badge>}
+        {u.guildPass && <Badge type="blue">pass #{u.guildPass.tokenId}</Badge>}
+        <span className="flex-1" />
+        <span className="t-meta">{u.reputation?.contributions ?? 0} PRs{u.voidedContributions ? ` · ${u.voidedContributions} voided` : ''}</span>
+        <span className="t-mono w-24 text-right">{(u.reputation?.points ?? 0).toLocaleString()} XP</span>
+      </div>
+      {open && (
+        <div className="mt-3 pl-7 space-y-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <input className={`${inputCls} w-28 font-mono`} placeholder="±XP" value={amount} onChange={(e) => setAmount(e.target.value.trim())} aria-label="XP to add or remove" />
+            <input className={`${inputCls} flex-1 min-w-[14rem]`} placeholder="Reason (kept in the ledger)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Button size="sm" variant="outline" isLoading={busy === 'adjust'} onClick={adjust}>Adjust XP</Button>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!u.githubLogin || u.onboardingCheckStatus === 'RUNNING'}
+              isLoading={busy === 'recheck'}
+              onClick={() => run('recheck', () => api.admin.users.recheck(u.id), 'Check queued. It runs within a minute.')}
+            >
+              Re-run history check
+            </Button>
+            <Button size="sm" variant="danger" disabled={!u.reputation?.contributions} isLoading={busy === 'void'} onClick={voidAll}>
+              Void all contributions
+            </Button>
+            <span className="t-meta">Joined {new Date(u.createdAt).toLocaleDateString()}</span>
+          </div>
+          {message && <p className="t-meta" style={{ color: message.ok ? 'var(--ok)' : 'var(--danger)' }}>{message.text}</p>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const UsersTab: React.FC = () => {
+  const [rows, setRows] = useState<AdminUserRow[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    api.admin.users
+      .search(query || undefined)
+      .then((r) => setRows(r.data.data))
+      .catch((e) => {
+        setError(errMsg(e, 'Failed to load users'));
+        setRows([]);
+      });
+  }, [query]);
+  useEffect(load, [load]);
+
+  return (
+    <>
+      <form
+        className="flex items-center gap-2 mb-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery(search.trim());
+        }}
+      >
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input className={`${inputCls} w-full pl-9`} placeholder="GitHub login, name or wallet" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+      </form>
+      {error && <p className="t-body-sm mb-4" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {rows === null ? (
+        <Skeleton className="h-48 w-full" />
+      ) : rows.length === 0 ? (
+        <EmptyState icon={<Search className="w-6 h-6" />} title="No users found" description="Try a GitHub login, a name or the start of a wallet address." />
+      ) : (
+        <div className="panel divide-y divide-white/5 p-0">
+          {rows.map((u) => <UserRow key={u.id} u={u} onChanged={load} />)}
+        </div>
+      )}
+    </>
+  );
+};
+
 // ───────────────────────── settings ─────────────────────────
 
 const SettingField: React.FC<{ setting: SettingRow; onSaved: (s: SettingRow) => void }> = ({ setting, onSaved }) => {
@@ -1000,6 +1156,7 @@ export const AdminProjects: React.FC = () => {
       {tab === 'listed' && <ProjectsTab key="listed" listed />}
       {tab === 'queue' && <ProjectsTab key="queue" listed={false} />}
       {tab === 'contributions' && <ContributionsTab />}
+      {tab === 'users' && <UsersTab />}
       {tab === 'proofs' && <ProofsTab />}
       {tab === 'pass' && <PassTab />}
       {tab === 'settings' && <SettingsTab />}

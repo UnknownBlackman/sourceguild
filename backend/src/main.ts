@@ -14,6 +14,10 @@ async function bootstrap() {
   });
   const configService = app.get(ConfigService);
 
+  // Behind a proxy or load balancer, set TRUST_PROXY (e.g. 1) so rate limits see the client's IP.
+  const trustProxy = configService.get<string>('TRUST_PROXY');
+  if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+
   // Security headers
   app.use(helmet({ crossOriginResourcePolicy: false }));
 

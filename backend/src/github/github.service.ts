@@ -72,6 +72,13 @@ export interface GitHubOwnerInfo {
   repos: GitHubRepoInfo[];
 }
 
+/** Thrown when GitHub's rate limit (primary or secondary) stops a request. */
+export class GitHubRateLimitError extends ServiceUnavailableException {
+  constructor(readonly resetAt: Date) {
+    super(`GitHub rate limit reached; retry after ${resetAt.toISOString()}`);
+  }
+}
+
 export interface BountyCommand {
   amount: number;
   currency: 'USDC' | 'USDT';
@@ -93,6 +100,8 @@ export interface BountyCommand {
 @Injectable()
 export class GitHubService {
   private tokenCache = new Map<number, { token: string; expiresAt: number }>();
+  /** Budget of the shared GITHUB_TOKEN, from response headers. */
+  private serverBudget = { remaining: Infinity, resetAt: 0, pausedUntil: 0 };
 
   constructor(private config: ConfigService) {}
 
@@ -189,6 +198,38 @@ export class GitHubService {
   }
 
   // ───────────────────────── public data (contributions) ─────────────────────────
+
+  /**
+   * Background workers should wait until this time: the shared token is rate-limited, or close
+   * enough to its limit that the rest is kept for people (admin imports, account linking).
+   */
+  get serverTokenPausedUntil(): Date | null {
+    const until = this.serverBudget.pausedUntil;
+    return until > Date.now() ? new Date(until) : null;
+  }
+
+  static readonly RESERVE = 200;
+
+  /** Records rate-limit headers for GITHUB_TOKEN and throws if this response was rate-limited. */
+  private trackRateLimit(res: Response, token: string, json: any) {
+    const remaining = Number(res.headers.get('x-ratelimit-remaining'));
+    const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
+    const retryAfter = Number(res.headers.get('retry-after')) * 1000;
+    const limited =
+      res.status === 429 ||
+      (res.status === 403 && (remaining === 0 || !!retryAfter || /rate limit/i.test(json?.message ?? ''))) ||
+      json?.errors?.some?.((e: any) => e?.type === 'RATE_LIMITED');
+    const resetAt = retryAfter ? Date.now() + retryAfter : reset || Date.now() + 60_000;
+
+    if (token === this.config.get<string>('GITHUB_TOKEN')) {
+      if (Number.isFinite(remaining)) this.serverBudget.remaining = remaining;
+      if (reset) this.serverBudget.resetAt = reset;
+      if (limited || (Number.isFinite(remaining) && remaining < GitHubService.RESERVE && reset)) {
+        this.serverBudget.pausedUntil = Math.max(this.serverBudget.pausedUntil, resetAt);
+      }
+    }
+    if (limited) throw new GitHubRateLimitError(new Date(resetAt));
+  }
 
   /** True when public GitHub data can be read without an App installation. */
   get hasServerToken(): boolean {
@@ -324,7 +365,8 @@ export class GitHubService {
       headers: { ...this.headers(token), 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }),
     });
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
+    this.trackRateLimit(res, token, json);
     if (!res.ok || json.errors?.length) {
       const message = json.errors?.map((e: any) => e.message).join('; ') || json.message || res.statusText;
       throw Object.assign(new ServiceUnavailableException(`GitHub GraphQL failed: ${message}`), {
@@ -384,7 +426,8 @@ export class GitHubService {
       headers: { ...this.headers(token), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
+    this.trackRateLimit(res, token, json);
     if (!res.ok) {
       throw Object.assign(new ServiceUnavailableException(`GitHub ${path} failed: ${json.message}`), {
         githubStatus: res.status, // not `status`: Nest would send that as our own HTTP status

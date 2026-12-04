@@ -17,6 +17,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request as ExpressRequest } from 'express';
 import { OnboardingCheckStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -35,6 +36,7 @@ export class GitHubController {
   ) {}
 
   @Post('webhook')
+  @SkipThrottle() // GitHub delivers from a small set of IPs; deliveries are signed
   @HttpCode(200)
   @ApiExcludeEndpoint()
   async webhook(

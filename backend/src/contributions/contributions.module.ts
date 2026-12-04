@@ -9,6 +9,6 @@ import { AdminContributionsController, ContributionsController } from './contrib
   imports: [XpModule],
   controllers: [ContributionsController, AdminContributionsController],
   providers: [ContributionIngestService, ContributionsService],
-  exports: [ContributionIngestService],
+  exports: [ContributionIngestService, ContributionsService],
 })
 export class ContributionsModule {}

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ContributionSource, OnboardingCheckStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { GitHubService, MergedPr } from '../github/github.service';
+import { GitHubRateLimitError, GitHubService, MergedPr } from '../github/github.service';
 import { ContributionIngestService, TrackedRepo } from './contribution-ingest.service';
 
 const SEARCH_QUERY_MAX = 256; // GitHub search query length limit
@@ -64,6 +64,11 @@ export class ContributionSyncService implements OnApplicationBootstrap, OnModule
 
   async tick() {
     if (this.running) return;
+    const paused = this.github.serverTokenPausedUntil;
+    if (paused) {
+      this.logger.debug(`GitHub budget low; pausing until ${paused.toISOString()}`);
+      return;
+    }
     this.running = true;
     try {
       await this.runOnboardingChecks();
@@ -115,6 +120,12 @@ export class ContributionSyncService implements OnApplicationBootstrap, OnModule
       this.logger.log(`Onboarding check for ${user.githubLogin}: ${result.recorded} contributions, ${result.xp} XP`);
       return result;
     } catch (e: any) {
+      if (e instanceof GitHubRateLimitError) {
+        // Not the user's fault: put them back in the queue without counting a failure.
+        await this.prisma.user.update({ where: { id: userId }, data: { onboardingCheckStatus: OnboardingCheckStatus.PENDING } });
+        this.logger.warn(`Onboarding check for ${userId} paused by GitHub rate limit until ${e.resetAt.toISOString()}`);
+        return null;
+      }
       const failures = this.fail(key);
       const status = failures >= MAX_ONBOARDING_FAILURES ? OnboardingCheckStatus.FAILED : OnboardingCheckStatus.PENDING;
       await this.prisma.user.update({ where: { id: userId }, data: { onboardingCheckStatus: status } });
@@ -215,7 +226,7 @@ export class ContributionSyncService implements OnApplicationBootstrap, OnModule
       this.backoff.delete(key);
       this.logger.log(`Listed check for ${repo.fullName}: ${recorded} contributions`);
     } catch (e: any) {
-      this.fail(key);
+      this.fail(key, e);
       await this.recordError(repo.id, e);
     }
   }
@@ -255,8 +266,9 @@ export class ContributionSyncService implements OnApplicationBootstrap, OnModule
         });
         this.backoff.delete(`repo:${repo.id}`);
       } catch (e: any) {
-        this.fail(`repo:${repo.id}`);
+        this.fail(`repo:${repo.id}`, e);
         await this.recordError(repo.id, e);
+        if (e instanceof GitHubRateLimitError) break; // the rest would fail the same way
       }
     }
   }
@@ -314,8 +326,12 @@ export class ContributionSyncService implements OnApplicationBootstrap, OnModule
     return !b || b.until <= Date.now();
   }
 
-  /** Records a failure; retries back off 10 minutes per failure, up to 6 hours. */
-  private fail(key: string) {
+  /** Records a failure; retries back off 10 minutes per failure, up to 6 hours. Rate limits don't count. */
+  private fail(key: string, e?: unknown) {
+    if (e instanceof GitHubRateLimitError) {
+      this.backoff.set(key, { failures: this.backoff.get(key)?.failures ?? 0, until: e.resetAt.getTime() });
+      return this.backoff.get(key)!.failures;
+    }
     const failures = (this.backoff.get(key)?.failures ?? 0) + 1;
     this.backoff.set(key, { failures, until: Date.now() + Math.min(failures * 10, 360) * 60_000 });
     return failures;

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, Param, Post, Req, Request, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
+import { Throttle } from '@nestjs/throttler';
 import type { Request as ExpressRequest, Response } from 'express';
 import { IsString, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
@@ -43,6 +44,7 @@ export class PassportController {
   }
 
   @Get('passport/:handle/card.png')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } }) // rendering is CPU-heavy
   @ApiProduces('image/png')
   @ApiOperation({ summary: 'Share card image (1200×630 PNG)' })
   async card(@Param('handle') handle: string, @Res() res: Response) {
@@ -81,6 +83,7 @@ export class PassportController {
   }
 
   @Post('passport/me/voucher')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Signed voucher to mint your Guild Pass (you send the transaction)' })
@@ -89,6 +92,7 @@ export class PassportController {
   }
 
   @Post('passport/me/minted')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Record your pass right after the mint transaction confirms' })

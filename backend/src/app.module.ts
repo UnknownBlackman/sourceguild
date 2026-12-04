@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { BountiesModule } from './bounties/bounties.module';
@@ -31,6 +33,13 @@ import { ProofsModule } from './proofs/proofs.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    // Per-IP request limit for the whole API; expensive endpoints set tighter limits with @Throttle.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => [
+        { name: 'default', ttl: 60_000, limit: Number(config.get('RATE_LIMIT_PER_MINUTE')) || 300 },
+      ],
+    }),
     PrismaModule,
     AuthModule,
     BountiesModule,
@@ -56,5 +65,6 @@ import { ProofsModule } from './proofs/proofs.module';
     DisputesModule,
     GitHubModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

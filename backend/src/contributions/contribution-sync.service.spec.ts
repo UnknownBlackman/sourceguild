@@ -113,6 +113,28 @@ describe('ContributionSyncService.repoListedCheck', () => {
   });
 });
 
+describe('ContributionSyncService rate limits', () => {
+  it('skips the whole tick while the GitHub budget is paused', async () => {
+    const { service, prisma } = setup({ github: { serverTokenPausedUntil: new Date(Date.now() + 60_000) } });
+    await service.tick();
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.repository.findMany).not.toHaveBeenCalled();
+  });
+
+  it('puts a rate-limited onboarding check back in the queue without counting a failure', async () => {
+    const { GitHubRateLimitError } = jest.requireActual('../github/github.service');
+    const limited = new GitHubRateLimitError(new Date(Date.now() + 600_000));
+    const { service, prisma } = setup({ github: { searchPrsPage: jest.fn().mockRejectedValue(limited) } });
+    for (let i = 0; i < 6; i++) {
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      await service.onboardingCheck('user-1');
+    }
+    // Never FAILED, however many times it was rate-limited.
+    const statuses = prisma.user.update.mock.calls.map((c: any) => c[0].data.onboardingCheckStatus);
+    expect(statuses.every((s: string) => s === 'PENDING')).toBe(true);
+  });
+});
+
 describe('ContributionSyncService.onboardingCheck', () => {
   it('searches the tracked owners and only ingests PRs whose author id matches', async () => {
     const { service, github, ingest, prisma } = setup({
