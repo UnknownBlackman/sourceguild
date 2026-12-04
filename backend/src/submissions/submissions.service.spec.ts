@@ -40,12 +40,12 @@ function setup(submission = makeSubmission(), escrow: any = null) {
   };
   prisma.$transaction = jest.fn((fn: any) => fn(prisma));
 
-  const reputation: any = { addPointsForCompletion: jest.fn() };
+  const xp: any = { awardBountyCompletion: jest.fn() };
   const notifications: any = { create: jest.fn() };
   const blockchain: any = { getEscrow: jest.fn().mockResolvedValue(escrow) };
 
-  const service = new SubmissionsService(prisma, reputation, notifications, blockchain);
-  return { service, prisma, reputation, blockchain };
+  const service = new SubmissionsService(prisma, xp, notifications, blockchain);
+  return { service, prisma, xp, blockchain };
 }
 
 // 100 USDC escrow with a 2.5% fee
@@ -81,7 +81,7 @@ describe('SubmissionsService.approve', () => {
   });
 
   it('approves, completes the bounty, and records the net payout and fee', async () => {
-    const { service, prisma, reputation } = setup(makeSubmission(), {
+    const { service, prisma, xp } = setup(makeSubmission(), {
       ...released,
       contributor: WALLET.toUpperCase().replace('0X', '0x'),
     });
@@ -98,7 +98,7 @@ describe('SubmissionsService.approve', () => {
         }),
       }),
     );
-    expect(reputation.addPointsForCompletion).toHaveBeenCalledWith(CONTRIBUTOR, 97.5, prisma);
+    expect(xp.awardBountyCompletion).toHaveBeenCalledWith(CONTRIBUTOR, 'bounty-1', 97.5, prisma);
   });
 
   it('approves an unpaid bounty without touching the chain', async () => {
@@ -109,10 +109,10 @@ describe('SubmissionsService.approve', () => {
   });
 
   it('does not double-award reputation if the chain sync approved first', async () => {
-    const { service, prisma, reputation } = setup(makeSubmission(), released);
+    const { service, prisma, xp } = setup(makeSubmission(), released);
     prisma.submission.updateMany.mockResolvedValueOnce({ count: 0 });
     await service.approve('sub-1', CREATOR, TX);
-    expect(reputation.addPointsForCompletion).not.toHaveBeenCalled();
+    expect(xp.awardBountyCompletion).not.toHaveBeenCalled();
   });
 
   it('returns an already-approved submission without touching the chain', async () => {

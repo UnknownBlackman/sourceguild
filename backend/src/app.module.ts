@@ -16,6 +16,8 @@ import { CommonModule } from './common/common.module';
 import { EscrowSyncModule } from './escrow-sync/escrow-sync.module';
 import { DisputesModule } from './disputes/disputes.module';
 import { GitHubModule } from './github/github.module';
+import { XpModule } from './xp/xp.module';
+import { SettingsModule } from './settings/settings.module';
 
 @Module({
   imports: [
@@ -30,6 +32,8 @@ import { GitHubModule } from './github/github.module';
     OrganizationsModule,
     RepositoriesModule,
     ReputationModule,
+    XpModule,
+    SettingsModule,
     PaymentsModule,
     BlockchainModule,
     StatsModule,

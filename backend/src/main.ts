@@ -57,6 +57,8 @@ async function bootstrap() {
     .addTag('submissions', 'Work submissions')
     .addTag('organizations', 'DAO/Organization management')
     .addTag('reputation', 'User reputation and leaderboards')
+    .addTag('xp', 'XP ledger')
+    .addTag('admin', 'Platform administration')
     .addTag('payments', 'Payment history and receipts')
     .build();
   const document = SwaggerModule.createDocument(app, config);

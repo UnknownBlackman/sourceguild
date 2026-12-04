@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { ReputationService } from '../reputation/reputation.service';
+import { XpService } from '../xp/xp.service';
 import { Bounty, BountyStatus, DisputeStatus, SubmissionStatus, NotificationType, PaymentStatus } from '@prisma/client';
 import { BlockchainService, EscrowStatus } from '../blockchain/blockchain.service';
 import { GitHubService } from '../github/github.service';
@@ -20,7 +20,7 @@ export class SubmissionsService {
 
   constructor(
     private prisma: PrismaService,
-    private reputationService: ReputationService,
+    private xpService: XpService,
     private notificationsService: NotificationsService,
     private blockchain: BlockchainService,
   ) {}
@@ -328,7 +328,7 @@ export class SubmissionsService {
 
       const earned = release ? Number(BlockchainService.fromTokenUnits(release.payout)) : 0;
       if (count > 0) {
-        await this.reputationService.addPointsForCompletion(submission.userId, earned, tx);
+        await this.xpService.awardBountyCompletion(submission.userId, bounty.id, earned, tx);
       }
 
       if (release) {
