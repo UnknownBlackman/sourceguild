@@ -23,6 +23,7 @@ import { ContributionSyncModule } from './contributions/contribution-sync.module
 import { ProjectsModule } from './projects/projects.module';
 import { LeaderboardModule } from './leaderboard/leaderboard.module';
 import { PassportModule } from './passport/passport.module';
+import { ProofsModule } from './proofs/proofs.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { PassportModule } from './passport/passport.module';
     ProjectsModule,
     LeaderboardModule,
     PassportModule,
+    ProofsModule,
     PaymentsModule,
     BlockchainModule,
     StatsModule,

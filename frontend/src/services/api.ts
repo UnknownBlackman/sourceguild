@@ -165,6 +165,10 @@ class ApiClient {
     onboarding: () => this.client.get('/contributions/me/onboarding'),
   };
 
+  proofs = {
+    contribution: (id: string) => this.client.get(`/proofs/contribution/${id}`),
+  };
+
   leaderboard = {
     get: (params: { window?: 'all' | '30d'; project?: string; ecosystem?: string; page?: number; limit?: number }) =>
       this.client.get('/leaderboard', { params }),
@@ -217,6 +221,11 @@ class ApiClient {
       list: () => this.client.get('/admin/settings'),
       set: (key: string, value: number) => this.client.put(`/admin/settings/${encodeURIComponent(key)}`, { value }),
       reset: (key: string) => this.client.delete(`/admin/settings/${encodeURIComponent(key)}`),
+    },
+    proofs: {
+      overview: () => this.client.get('/admin/proofs'),
+      anchorNow: () => this.client.post('/admin/proofs/anchor-now'),
+      retry: (id: string) => this.client.post(`/admin/proofs/${id}/retry`),
     },
     xp: {
       adjust: (userId: string, amount: number, note: string) => this.client.post('/xp/adjust', { userId, amount, note }),

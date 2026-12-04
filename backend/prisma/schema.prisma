@@ -395,6 +395,8 @@ model ProofBatch {
   count      Int
   chainId    Int
   txHash     String?
+  registry   String? // ContributionRegistry address the root was sent to
+  anchoredAt DateTime? // block time of the anchoring transaction
   status     BatchStatus @default(PENDING)
   error      String?
   createdAt  DateTime    @default(now())

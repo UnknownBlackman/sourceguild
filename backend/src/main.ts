@@ -62,6 +62,7 @@ async function bootstrap() {
     .addTag('contributions', 'Verified contributions')
     .addTag('leaderboard', 'Contributor rankings')
     .addTag('passport', 'Public contributor records and badges')
+    .addTag('proofs', 'On-chain proofs of contributions')
     .addTag('admin', 'Platform administration')
     .addTag('payments', 'Payment history and receipts')
     .build();

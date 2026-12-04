@@ -235,7 +235,7 @@ export class ProjectsService {
         orderBy: { mergedAt: 'desc' },
         take: 20,
         select: {
-          id: true, prUrl: true, prNumber: true, title: true, mergedAt: true, kind: true, xp: true,
+          id: true, prUrl: true, prNumber: true, title: true, mergedAt: true, kind: true, xp: true, leafHash: true,
           repository: { select: { fullName: true } },
           user: { select: { id: true, name: true, githubLogin: true, avatar: true } },
         },

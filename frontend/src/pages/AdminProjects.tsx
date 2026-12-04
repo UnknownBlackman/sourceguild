@@ -85,12 +85,13 @@ interface SettingRow {
   updatedAt: string | null;
 }
 
-type Tab = 'listed' | 'queue' | 'contributions' | 'settings';
+type Tab = 'listed' | 'queue' | 'contributions' | 'proofs' | 'settings';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'listed', label: 'Listed' },
   { id: 'queue', label: 'Import queue' },
   { id: 'contributions', label: 'Contributions' },
+  { id: 'proofs', label: 'Proofs' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -665,6 +666,155 @@ const SettingsTab: React.FC = () => {
   );
 };
 
+// ───────────────────────── proofs ─────────────────────────
+
+interface ProofBatchRow {
+  id: string;
+  merkleRoot: string;
+  count: number;
+  status: 'PENDING' | 'ANCHORED' | 'FAILED';
+  txHash: string | null;
+  txUrl: string | null;
+  error: string | null;
+  createdAt: string;
+  anchoredAt: string | null;
+}
+
+interface ProofsOverview {
+  configured: boolean;
+  registry: string | null;
+  registryUrl: string | null;
+  chainId: number;
+  recorder: string | null;
+  recorderBalanceWei: string | null;
+  intervalHours: number;
+  lastBatchAt: string | null;
+  nextBatchAt: string;
+  unanchored: number;
+  batches: ProofBatchRow[];
+}
+
+const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-6)}`;
+
+const ProofsTab: React.FC = () => {
+  const [data, setData] = useState<ProofsOverview | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = useCallback(() => {
+    api.admin.proofs
+      .overview()
+      .then((r) => setData(r.data))
+      .catch((e) => setMessage({ ok: false, text: errMsg(e, 'Failed to load proofs') }));
+  }, []);
+  useEffect(load, [load]);
+
+  const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(key);
+    setMessage(null);
+    try {
+      await fn();
+      setMessage({ ok: true, text: ok });
+    } catch (e) {
+      setMessage({ ok: false, text: errMsg(e, 'Action failed') });
+    } finally {
+      setBusy(null);
+      load();
+    }
+  };
+
+  if (!data) return <Skeleton className="h-48 w-full" />;
+  const eth = data.recorderBalanceWei ? Number(BigInt(data.recorderBalanceWei)) / 1e18 : null;
+
+  return (
+    <div className="space-y-6">
+      <div className="panel grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div>
+          <p className="t-label">Waiting</p>
+          <p className="t-stat mt-1 text-[1.75rem]">{data.unanchored}</p>
+          <p className="t-meta">contributions not yet anchored</p>
+        </div>
+        <div>
+          <p className="t-label">Next batch</p>
+          <p className="t-body-sm mt-2" style={{ color: 'var(--ink-1)' }}>
+            {new Date(data.nextBatchAt).getTime() <= Date.now() ? 'Due now' : new Date(data.nextBatchAt).toLocaleString()}
+          </p>
+          <p className="t-meta">every {data.intervalHours}h (change in Settings)</p>
+        </div>
+        <div>
+          <p className="t-label">Recorder</p>
+          <p className="t-mono mt-2">{data.recorder ? short(data.recorder) : 'not set'}</p>
+          <p className="t-meta" style={eth !== null && eth < 0.001 ? { color: 'var(--danger)' } : undefined}>
+            {eth === null ? '—' : `${eth.toFixed(5)} ETH${eth < 0.001 ? ' · top up' : ''}`}
+          </p>
+        </div>
+        <div>
+          <p className="t-label">Registry</p>
+          {data.registry ? (
+            data.registryUrl ? (
+              <a href={data.registryUrl} target="_blank" rel="noreferrer" className="t-mono mt-2 inline-flex items-center gap-1 hover:text-white">
+                {short(data.registry)} <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : (
+              <p className="t-mono mt-2">{short(data.registry)}</p>
+            )
+          ) : (
+            <p className="t-mono mt-2">not set</p>
+          )}
+          <p className="t-meta">chain {data.chainId}</p>
+        </div>
+      </div>
+
+      {!data.configured && (
+        <p className="t-body-sm panel" style={{ color: 'var(--warn)' }}>
+          Anchoring is off. Set CONTRIBUTION_REGISTRY_ADDRESS and RECORDER_PRIVATE_KEY on the backend (see docs/proofs.md).
+        </p>
+      )}
+
+      <div className="flex items-center gap-3 flex-wrap">
+        <Button
+          size="sm"
+          disabled={!data.configured || data.unanchored === 0}
+          isLoading={busy === 'now'}
+          onClick={() => run('now', () => api.admin.proofs.anchorNow(), 'Batch anchored.')}
+        >
+          Anchor now
+        </Button>
+        {message && <span className="t-meta" style={{ color: message.ok ? 'var(--ok)' : 'var(--danger)' }}>{message.text}</span>}
+      </div>
+
+      {data.batches.length === 0 ? (
+        <EmptyState icon={<FolderGit2 className="w-6 h-6" />} title="No batches yet" description="The first batch is created when contributions are waiting and the interval is due." />
+      ) : (
+        <div className="panel divide-y divide-white/5 p-0">
+          {data.batches.map((b) => (
+            <div key={b.id} className="flex items-center gap-3 px-4 py-3 flex-wrap">
+              <Badge type={b.status === 'ANCHORED' ? 'success' : b.status === 'FAILED' ? 'red' : 'warning'}>{b.status}</Badge>
+              <span className="t-mono">{short(b.merkleRoot)}</span>
+              <span className="t-meta">{b.count} contributions</span>
+              <span className="t-meta flex-1">{new Date(b.anchoredAt ?? b.createdAt).toLocaleString()}</span>
+              {b.txHash &&
+                (b.txUrl ? (
+                  <a href={b.txUrl} target="_blank" rel="noreferrer" className="t-meta inline-flex items-center gap-1 hover:text-white">
+                    tx {short(b.txHash)} <ExternalLink className="w-3 h-3" />
+                  </a>
+                ) : (
+                  <span className="t-meta">tx {short(b.txHash)}</span>
+                ))}
+              {b.status === 'FAILED' && (
+                <Button size="sm" variant="outline" isLoading={busy === b.id} onClick={() => run(b.id, () => api.admin.proofs.retry(b.id), 'Retried.')}>
+                  Retry
+                </Button>
+              )}
+              {b.error && <p className="t-meta w-full" style={{ color: 'var(--danger)' }}>{b.error}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ───────────────────────── page ─────────────────────────
 
 export const AdminProjects: React.FC = () => {
@@ -715,6 +865,7 @@ export const AdminProjects: React.FC = () => {
       {tab === 'listed' && <ProjectsTab key="listed" listed />}
       {tab === 'queue' && <ProjectsTab key="queue" listed={false} />}
       {tab === 'contributions' && <ContributionsTab />}
+      {tab === 'proofs' && <ProofsTab />}
       {tab === 'settings' && <SettingsTab />}
     </div>
   );

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router';
-import { BookOpen, Code2, FlaskConical, GitMerge, Star, Users } from 'lucide-react';
+import { BookOpen, Code2, FlaskConical, GitMerge, ShieldCheck, Star, Users } from 'lucide-react';
 import { Monogram } from './UIComponents';
+import { ProofModal } from './ProofModal';
 import { handleOf, paths } from '../lib/paths';
 import type { Contribution, ContributionKind, ProjectSummary, PublicUser, Tier } from '../types';
 
@@ -102,6 +103,7 @@ export const ContributionItem: React.FC<{ c: Contribution; hideUser?: boolean; h
   hideProject,
 }) => {
   const Kind = KIND[c.kind]?.icon ?? GitMerge;
+  const [showProof, setShowProof] = React.useState(false);
   return (
     <li className="flex items-start gap-3.5 py-3.5">
       {hideUser ? (
@@ -131,7 +133,18 @@ export const ContributionItem: React.FC<{ c: Contribution; hideUser?: boolean; h
           #{c.prNumber} · {KIND[c.kind]?.label ?? c.kind} · {timeAgo(c.mergedAt)}
         </p>
       </div>
-      <span className="font-mono text-[13px] font-semibold text-[var(--accent)] whitespace-nowrap">+{c.xp} XP</span>
+      <div className="flex flex-col items-end gap-1">
+        <span className="font-mono text-[13px] font-semibold text-[var(--accent)] whitespace-nowrap">+{c.xp} XP</span>
+        <button
+          onClick={() => setShowProof(true)}
+          className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] hover:text-white transition-colors"
+          style={{ color: c.leafHash ? 'var(--ok)' : 'var(--ink-4)' }}
+          title={c.leafHash ? 'Anchored on-chain. Check the proof.' : 'Waiting for the next on-chain batch'}
+        >
+          <ShieldCheck className="w-3 h-3" /> {c.leafHash ? 'Verify' : 'Queued'}
+        </button>
+      </div>
+      {showProof && <ProofModal contributionId={c.id} title={c.title} onClose={() => setShowProof(false)} />}
     </li>
   );
 };
