@@ -18,7 +18,7 @@ interface ProfileProps {
 }
 
 const fieldCls =
-  'w-full bg-[#13131a] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
+  'w-full bg-[var(--surface-2)] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
   'placeholder-slate-600 outline-none transition-all ' +
   'focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/12 disabled:opacity-40';
 
@@ -108,7 +108,7 @@ export const Profile: React.FC<ProfileProps> = ({ onBack }) => {
       <div className="page-wrapper" style={{ maxWidth: '40rem', paddingTop: '4rem' }}>
         <div className="panel flex flex-col items-center text-center py-20">
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-6"
-            style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+            style={{ background: 'rgb(var(--line-rgb) / 0.04)', border: '1px solid rgb(var(--line-rgb) / 0.08)' }}>
             <User className="w-7 h-7 text-slate-600" />
           </div>
           <h2 className="t-page-title mb-3">Connect Your Wallet</h2>
@@ -124,7 +124,7 @@ export const Profile: React.FC<ProfileProps> = ({ onBack }) => {
       <button
         onClick={onBack}
         className="inline-flex items-center gap-2 mb-10 transition-colors hover:text-slate-200"
-        style={{ color: '#606078', fontSize: '0.8125rem' }}
+        style={{ color: 'var(--ink-4)', fontSize: '0.8125rem' }}
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Dashboard
@@ -146,13 +146,13 @@ export const Profile: React.FC<ProfileProps> = ({ onBack }) => {
         {/* Status banners */}
         {error && (
           <div className="mb-5 p-4 rounded-xl t-body-sm text-red-400"
-            style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.18)' }}>
+            style={{ background: 'rgb(var(--danger-rgb) / 0.08)', border: '1px solid rgb(var(--danger-rgb) / 0.18)' }}>
             {error}
           </div>
         )}
         {success && (
           <div className="mb-5 p-4 rounded-xl t-body-sm text-emerald-400"
-            style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.18)' }}>
+            style={{ background: 'rgb(var(--ok-rgb) / 0.08)', border: '1px solid rgb(var(--ok-rgb) / 0.18)' }}>
             Profile updated successfully!
           </div>
         )}
@@ -160,10 +160,10 @@ export const Profile: React.FC<ProfileProps> = ({ onBack }) => {
         <form onSubmit={handleSubmit} className="space-y-7">
 
           {/* Avatar preview */}
-          <div className="flex flex-col items-center gap-4 pb-6" style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+          <div className="flex flex-col items-center gap-4 pb-6" style={{ borderBottom: '1px solid rgb(var(--line-rgb) / 0.07)' }}>
             <div
               className="w-24 h-24 rounded-2xl overflow-hidden flex items-center justify-center flex-shrink-0"
-              style={{ background: '#1a1a24', border: '2px solid rgba(255,255,255,0.08)' }}
+              style={{ background: 'var(--surface-3)', border: '2px solid rgb(var(--line-rgb) / 0.08)' }}
             >
               {formData.avatar ? (
                 <img src={formData.avatar} alt="Avatar preview" className="w-full h-full object-cover"

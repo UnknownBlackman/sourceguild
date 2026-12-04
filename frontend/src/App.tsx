@@ -12,6 +12,7 @@ import { AdminDisputes } from './pages/AdminDisputes';
 import { AdminProjects } from './pages/AdminProjects';
 import { Bounty, ViewState } from './types';
 import { WalletProvider } from './contexts/WalletContext';
+import { BrandMark, Wordmark } from './components/Brand';
 import { completeGitHubLinkFromUrl } from './services/github';
 import api from './services/api';
 import { GITHUB_LINK_RESULT_KEY } from './components/GitHubConnection';
@@ -120,6 +121,7 @@ export default function App() {
                 <Landing
                   onGetStarted={() => handleViewChange('marketplace')}
                   onPostBounty={() => handleViewChange('post-bounty')}
+                  onSelectBounty={handleBountySelect}
                 />
               </MotionDiv>
             )}
@@ -240,27 +242,43 @@ export default function App() {
         </main>
 
         {/* Footer */}
-        <footer
-          className="mt-auto py-10"
-          style={{ borderTop: '1px solid rgba(255,255,255,0.07)', background: '#06060a' }}
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="font-display font-bold text-base text-white tracking-tight">
-              source
-              <span style={{
-                background: 'linear-gradient(135deg,#a78bfa,#818cf8)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-              }}>
-                guild
-              </span>
-            </span>
-            <p className="t-meta">© 2026 sourceguild. All rights reserved.</p>
-            <div className="flex items-center gap-5">
-              {['Terms', 'Privacy', 'Discord', 'GitHub'].map(link => (
-                <a key={link} href="#" className="t-meta transition-colors hover:text-slate-300">{link}</a>
-              ))}
+        <footer className="mt-auto border-t border-white/[0.07]" style={{ background: 'var(--bg)' }}>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
+            <div>
+              <button onClick={() => handleViewChange('landing')} className="flex items-center gap-2.5">
+                <BrandMark size={28} />
+                <Wordmark />
+              </button>
+              <p className="t-body-sm mt-4 max-w-xs">
+                Escrowed bounties for open-source work. Merge to approve, get paid on-chain.
+              </p>
+              <p className="mt-6 font-mono text-[10.5px] uppercase tracking-[0.16em] text-slate-500">
+                Settled on Base · USDC &amp; USDT
+              </p>
+            </div>
+            <div>
+              <p className="t-label mb-4">Guild</p>
+              <ul className="space-y-2.5 text-sm">
+                {([['marketplace', 'Open bounties'], ['post-bounty', 'Post a bounty'], ['dashboard', 'Dashboard'], ['faq', 'FAQ']] as const).map(([v, label]) => (
+                  <li key={v}>
+                    <button onClick={() => handleViewChange(v)} className="text-slate-400 hover:text-white transition-colors">{label}</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="t-label mb-4">Elsewhere</p>
+              <ul className="space-y-2.5 text-sm">
+                {['GitHub', 'Discord', 'Terms', 'Privacy'].map((link) => (
+                  <li key={link}><a href="#" className="text-slate-400 hover:text-white transition-colors">{link}</a></li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <div className="border-t border-white/[0.06]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-wrap items-center justify-between gap-2">
+              <p className="t-meta">© {new Date().getFullYear()} SourceGuild</p>
+              <p className="t-meta font-mono">Merge · Settle · Repeat</p>
             </div>
           </div>
         </footer>

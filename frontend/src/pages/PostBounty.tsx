@@ -28,7 +28,7 @@ const DEFAULT_REPOSITORY_ID = 'demo-repo-id';
 
 // Shared input/select style
 const fieldCls =
-  'w-full bg-[#13131a] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
+  'w-full bg-[var(--surface-2)] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
   'placeholder-slate-600 outline-none transition-all appearance-none ' +
   'focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/12 disabled:opacity-40';
 
@@ -41,7 +41,7 @@ const FormField: React.FC<{
 }> = ({ label, hint, children, required }) => (
   <div className="space-y-1.5">
     <label className="t-label">
-      {label}{required && <span style={{ color: '#7c3aed', marginLeft: 3 }}>*</span>}
+      {label}{required && <span style={{ color: 'var(--accent)', marginLeft: 3 }}>*</span>}
     </label>
     {children}
     {hint && <p className="t-meta">{hint}</p>}
@@ -210,7 +210,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
           style={{ padding: '3rem 2rem' }}
         >
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6"
-            style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)' }}>
+            style={{ background: 'rgb(var(--ok-rgb) / 0.1)', border: '1px solid rgb(var(--ok-rgb) / 0.2)' }}>
             <CheckCircle2 className="w-8 h-8 text-emerald-400" />
           </div>
           <h2 className="t-page-title mb-3">Bounty Posted!</h2>
@@ -239,7 +239,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       <button
         onClick={onBack}
         className="inline-flex items-center gap-2 mb-10 transition-colors hover:text-slate-200"
-        style={{ color: '#606078', fontSize: '0.8125rem' }}
+        style={{ color: 'var(--ink-4)', fontSize: '0.8125rem' }}
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Marketplace
@@ -260,10 +260,10 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
         {/* Notices */}
         {!user.isConnected && (
           <div className="mb-6 p-4 rounded-xl flex items-start gap-3"
-            style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}>
+            style={{ background: 'rgb(var(--accent-rgb) / 0.08)', border: '1px solid rgb(var(--accent-rgb) / 0.18)' }}>
             <AlertCircle className="w-4 h-4 text-violet-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>Wallet Connection Required</p>
+              <p className="t-body-sm font-semibold" style={{ color: 'var(--ink-1)' }}>Wallet Connection Required</p>
               <p className="t-body-sm mt-0.5">
                 You need to connect your wallet to post a bounty. You can fill out the form now.
               </p>
@@ -273,10 +273,10 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
 
         {error && (
           <div className="mb-6 p-4 rounded-xl flex items-start gap-3"
-            style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.18)' }}>
+            style={{ background: 'rgb(var(--danger-rgb) / 0.08)', border: '1px solid rgb(var(--danger-rgb) / 0.18)' }}>
             <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>Error</p>
+              <p className="t-body-sm font-semibold" style={{ color: 'var(--ink-1)' }}>Error</p>
               <p className="t-body-sm mt-0.5">{error}</p>
             </div>
           </div>
@@ -284,9 +284,9 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
 
         {isSubmitting && (
           <div className="mb-6 p-4 rounded-xl flex items-center gap-3"
-            style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}>
+            style={{ background: 'rgb(var(--accent-rgb) / 0.08)', border: '1px solid rgb(var(--accent-rgb) / 0.18)' }}>
             <Loader2 className="w-4 h-4 text-violet-400 animate-spin flex-shrink-0" />
-            <span className="t-body-sm" style={{ color: '#f0f0f8' }}>{getStepMessage()}</span>
+            <span className="t-body-sm" style={{ color: 'var(--ink-1)' }}>{getStepMessage()}</span>
           </div>
         )}
 
@@ -349,7 +349,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
                     onChange={(e) => setAutoRelease(e.target.checked)}
                     className="mt-1 accent-violet-500" />
                   <span>
-                    <span className="t-body-sm block" style={{ color: '#f0f0f8' }}>Pay automatically when the PR is merged</span>
+                    <span className="t-body-sm block" style={{ color: 'var(--ink-1)' }}>Pay automatically when the PR is merged</span>
                     <span className="t-meta block mt-0.5">
                       Merging the contributor's PR into the default branch counts as your approval. The payout is queued and
                       released 24 hours later; you can cancel within that window, which sends the case to an arbiter.
@@ -426,7 +426,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
                     <div className="absolute right-2 top-1/2 -translate-y-1/2">
                       <select name="rewardToken" value={formData.rewardToken} onChange={handleChange}
                         disabled={isSubmitting}
-                        className="bg-[#1a1a24] border border-white/10 text-slate-300 text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer disabled:opacity-40">
+                        className="bg-[var(--surface-3)] border border-white/10 text-slate-300 text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer disabled:opacity-40">
                         <option value="USDC">USDC</option>
                       </select>
                     </div>

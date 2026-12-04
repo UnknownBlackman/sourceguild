@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Menu, X, Bell, Zap } from 'lucide-react';
+import { Menu, X, Bell } from 'lucide-react';
+import { BrandMark, Wordmark } from './Brand';
 import { Button } from './UIComponents';
 import { ViewState } from '../types';
 import { useWallet } from '../contexts/WalletContext';
@@ -54,78 +55,48 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
     <nav
       className="sticky top-0 left-0 right-0 z-50"
       style={{
-        background: 'rgba(6, 6, 10, 0.75)',
+        background: 'rgba(13,12,10,0.8)',
         backdropFilter: 'blur(20px) saturate(160%)',
         WebkitBackdropFilter: 'blur(20px) saturate(160%)',
-        borderBottom: '1px solid rgba(255,255,255,0.07)',
-        boxShadow: '0 1px 0 0 rgba(255,255,255,0.03) inset',
+        borderBottom: '1px solid rgb(var(--line-rgb) / 0.07)',
+        boxShadow: '0 1px 0 0 rgb(var(--line-rgb) / 0.03) inset',
       }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-14">
+        <div className="flex justify-between items-center h-16">
 
           {/* Logo */}
           <button
             onClick={() => onChangeView('landing')}
             className="flex items-center gap-2.5 group"
           >
-            {/* Logo mark */}
-            <div
-              className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-all duration-200 group-hover:scale-105"
-              style={{
-                background: 'linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)',
-                boxShadow: '0 0 16px rgba(124,58,237,0.35)',
-              }}
-            >
-              <Zap className="w-3.5 h-3.5 text-white" />
-            </div>
-            <span className="font-display font-bold text-base text-white tracking-tight">
-              source
-              <span
-                style={{
-                  background: 'linear-gradient(135deg, #a78bfa, #818cf8)',
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  backgroundClip: 'text',
-                }}
-              >
-                guild
-              </span>
-            </span>
-            {/* Beta pill */}
+            <BrandMark size={30} className="transition-transform duration-300 group-hover:rotate-[-12deg]" />
+            <Wordmark />
             <span
-              className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase"
-              style={{
-                background: 'rgba(124,58,237,0.12)',
-                border: '1px solid rgba(124,58,237,0.25)',
-                color: '#a78bfa',
-              }}
+              className="hidden sm:inline-flex items-center px-1.5 py-[3px] rounded text-[9px] font-mono font-semibold tracking-[0.14em] uppercase"
+              style={{ border: '1px solid rgb(var(--accent-rgb) / 0.3)', color: 'var(--accent)' }}
             >
-              BETA
+              Beta
             </span>
           </button>
 
           {/* Desktop Nav Links */}
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden lg:flex items-center gap-1">
             {navLinks.map((link) => (
               <button
                 key={link.id}
                 onClick={() => onChangeView(link.id)}
                 className={[
-                  'relative px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-150',
-                  currentView === link.id
-                    ? 'text-white bg-white/6'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/4',
+                  'relative px-3.5 py-2 text-[0.875rem] font-medium transition-colors duration-150',
+                  currentView === link.id ? 'text-white' : 'text-slate-400 hover:text-slate-200',
                 ].join(' ')}
               >
                 {link.label}
                 {currentView === link.id && (
                   <MotionDiv
                     layoutId="nav-indicator"
-                    className="absolute inset-x-3 -bottom-0.5 h-px"
-                    style={{
-                      background: 'linear-gradient(90deg, transparent, rgba(167,139,250,0.6), transparent)',
-                    }}
+                    className="absolute left-1/2 -bottom-[7px] w-[5px] h-[5px] -translate-x-1/2 rotate-45"
+                    style={{ background: 'var(--accent)' }}
                   />
                 )}
               </button>
@@ -133,7 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
           </div>
 
           {/* Desktop Actions */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-3">
             {/* Notifications */}
             {isConnected && isAuthenticated && (
               <div className="relative">
@@ -145,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
                   {unreadCount > 0 && (
                     <span
                       className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full"
-                      style={{ background: '#7c3aed', boxShadow: '0 0 6px rgba(124,58,237,0.7)' }}
+                      style={{ background: 'var(--accent)', boxShadow: '0 0 6px rgb(var(--accent-rgb) / 0.7)' }}
                     />
                   )}
                 </button>
@@ -163,15 +134,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
                       transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
                       className="absolute right-0 mt-2 w-80 rounded-2xl overflow-hidden z-50"
                       style={{
-                        background: 'rgba(14,14,20,0.95)',
+                        background: 'rgba(21,19,16,0.95)',
                         backdropFilter: 'blur(20px)',
-                        border: '1px solid rgba(255,255,255,0.1)',
-                        boxShadow: '0 20px 60px -10px rgba(0,0,0,0.8)',
+                        border: '1px solid rgb(var(--line-rgb) / 0.1)',
+                        boxShadow: '0 20px 60px -10px rgb(var(--shadow-rgb) / 0.8)',
                       }}
                     >
                       <div
                         className="flex justify-between items-center px-4 py-3"
-                        style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}
+                        style={{ borderBottom: '1px solid rgb(var(--line-rgb) / 0.07)' }}
                       >
                         <span className="text-sm font-semibold text-white">Notifications</span>
                         {unreadCount > 0 && (
@@ -199,7 +170,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
                                 'hover:bg-white/4',
                                 !n.isRead ? 'bg-white/[0.02]' : '',
                               ].join(' ')}
-                              style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}
+                              style={{ borderBottom: '1px solid rgb(var(--line-rgb) / 0.05)' }}
                             >
                               <div className="flex items-start gap-3">
                                 <div
@@ -241,7 +212,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
           </div>
 
           {/* Mobile controls */}
-          <div className="md:hidden flex items-center gap-2">
+          <div className="lg:hidden flex items-center gap-2">
             {isConnected && isAuthenticated && (
               <button
                 onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
@@ -270,7 +241,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onChangeView }) => 
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: 'auto' }}
           exit={{ opacity: 0, height: 0 }}
-          style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}
+          style={{ borderTop: '1px solid rgb(var(--line-rgb) / 0.07)' }}
         >
           <div className="px-4 py-3 space-y-1">
             {navLinks.map((link) => (

@@ -44,7 +44,7 @@ export const GitHubConnection: React.FC = () => {
           </h2>
           <p className="t-body-sm mt-1 max-w-md">
             {login
-              ? <>Connected as <span style={{ color: '#f0f0f8' }}>@{login}</span>. When a maintainer merges your PR on a connected repo, your payout is queued automatically.</>
+              ? <>Connected as <span style={{ color: 'var(--ink-1)' }}>@{login}</span>. When a maintainer merges your PR on a connected repo, your payout is queued automatically.</>
               : 'Link your GitHub account so merged pull requests can be verified as yours and paid automatically.'}
           </p>
         </div>
@@ -62,7 +62,7 @@ export const GitHubConnection: React.FC = () => {
         )}
       </div>
       {message && (
-        <p className="t-meta mt-3 flex items-center gap-1.5" style={{ color: message.ok ? '#10b981' : '#ef4444' }}>
+        <p className="t-meta mt-3 flex items-center gap-1.5" style={{ color: message.ok ? 'var(--ok)' : 'var(--danger)' }}>
           {message.ok && <Check className="w-3.5 h-3.5" />} {message.text}
         </p>
       )}

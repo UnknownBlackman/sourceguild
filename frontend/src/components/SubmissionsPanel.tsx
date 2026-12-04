@@ -149,9 +149,9 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
   const truncate = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
   const submissionBg = (status: string) => {
-    if (status === 'APPROVED') return { background: 'rgba(16,185,129,0.05)', border: '1px solid rgba(16,185,129,0.18)' };
-    if (status === 'REJECTED') return { background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.18)' };
-    return { background: '#13131a', border: '1px solid rgba(255,255,255,0.07)' };
+    if (status === 'APPROVED') return { background: 'rgb(var(--ok-rgb) / 0.05)', border: '1px solid rgb(var(--ok-rgb) / 0.18)' };
+    if (status === 'REJECTED') return { background: 'rgb(var(--danger-rgb) / 0.05)', border: '1px solid rgb(var(--danger-rgb) / 0.18)' };
+    return { background: 'var(--surface-2)', border: '1px solid rgb(var(--line-rgb) / 0.07)' };
   };
 
   return (
@@ -161,7 +161,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
           Submissions
           {submissions.length > 0 && (
             <span className="ml-2 t-meta px-2 py-0.5 rounded-full inline-flex"
-              style={{ background: 'rgba(124,58,237,0.1)', color: '#a78bfa' }}>
+              style={{ background: 'rgb(var(--accent-rgb) / 0.1)', color: 'var(--accent-hi)' }}>
               {submissions.length}
             </span>
           )}
@@ -169,11 +169,11 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
       </div>
 
       {error && (
-        <p className="t-body-sm mb-4" style={{ color: '#ef4444' }}>{error}</p>
+        <p className="t-body-sm mb-4" style={{ color: 'var(--danger)' }}>{error}</p>
       )}
 
       {submissions.length === 0 ? (
-        <p className="t-body-sm" style={{ color: '#606078' }}>No submissions yet.</p>
+        <p className="t-body-sm" style={{ color: 'var(--ink-4)' }}>No submissions yet.</p>
       ) : (
         <div className="space-y-4">
           {submissions.map((sub) => (
@@ -184,7 +184,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                 <div className="flex items-center gap-3">
                   <div
                     className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-                    style={{ background: '#1a1a24', border: '1px solid rgba(255,255,255,0.08)' }}
+                    style={{ background: 'var(--surface-3)', border: '1px solid rgb(var(--line-rgb) / 0.08)' }}
                   >
                     {sub.user.avatar
                       ? <img src={sub.user.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
@@ -192,7 +192,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                     }
                   </div>
                   <div>
-                    <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>
+                    <p className="t-body-sm font-semibold" style={{ color: 'var(--ink-1)' }}>
                       {sub.user.name || truncate(sub.walletAddress)}
                     </p>
                     <p className="t-meta flex items-center gap-1 mt-0.5">
@@ -216,7 +216,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                 {sub.prUrl && (
                   <a href={sub.prUrl} target="_blank" rel="noopener noreferrer"
                     className="t-body-sm flex items-center gap-1.5 hover:text-violet-300 transition-colors"
-                    style={{ color: '#7c3aed' }}>
+                    style={{ color: 'var(--accent)' }}>
                     <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
                     <span className="truncate">{sub.prUrl}</span>
                   </a>
@@ -224,13 +224,13 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                 {sub.deliverableUrl && (
                   <a href={sub.deliverableUrl} target="_blank" rel="noopener noreferrer"
                     className="t-body-sm flex items-center gap-1.5 hover:text-violet-300 transition-colors"
-                    style={{ color: '#7c3aed' }}>
+                    style={{ color: 'var(--accent)' }}>
                     <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
                     <span className="truncate">{sub.deliverableUrl}</span>
                   </a>
                 )}
                 {sub.commitHash && (
-                  <p className="t-mono flex items-center gap-1.5" style={{ color: '#606078' }}>
+                  <p className="t-mono flex items-center gap-1.5" style={{ color: 'var(--ink-4)' }}>
                     <GitCommit className="w-3.5 h-3.5 flex-shrink-0" />
                     {sub.commitHash}
                   </p>
@@ -239,12 +239,12 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                   <p className="t-body-sm">{sub.description}</p>
                 )}
                 {sub.rejectionReason && (
-                  <p className="t-meta italic" style={{ color: '#ef4444' }}>
+                  <p className="t-meta italic" style={{ color: 'var(--danger)' }}>
                     Reason: {sub.rejectionReason}
                   </p>
                 )}
                 {sub.mergedAt && (
-                  <p className="t-meta flex items-center gap-1.5" style={{ color: '#10b981' }}>
+                  <p className="t-meta flex items-center gap-1.5" style={{ color: 'var(--ok)' }}>
                     <GitMerge className="w-3.5 h-3.5 flex-shrink-0" />
                     PR merged {fmt(sub.mergedAt)}
                     {sub.releaseAt && sub.status !== 'APPROVED' && (
@@ -255,7 +255,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
                   </p>
                 )}
                 {sub.dispute && (
-                  <p className="t-meta flex items-center gap-1.5" style={{ color: '#f59e0b' }}>
+                  <p className="t-meta flex items-center gap-1.5" style={{ color: 'var(--warn)' }}>
                     <Scale className="w-3.5 h-3.5 flex-shrink-0" />
                     {DISPUTE_LABEL[sub.dispute.status]}
                     {sub.dispute.resolution && `: ${sub.dispute.resolution}`}
@@ -265,7 +265,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
 
               {/* Queued auto-release: creator can veto during the window; anyone can execute after */}
               {sub.releaseAt && sub.status !== 'APPROVED' && (
-                <div className="flex gap-2 pt-4 mt-4 flex-wrap" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                <div className="flex gap-2 pt-4 mt-4 flex-wrap" style={{ borderTop: '1px solid rgb(var(--line-rgb) / 0.07)' }}>
                   {new Date(sub.releaseAt).getTime() > Date.now() ? (
                     isOwner && (
                       <Button size="sm" variant="outline" onClick={() => handleCancelPayout(sub)}
@@ -288,7 +288,7 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
 
               {/* Contributor action: escalate to the arbiter */}
               {canDispute(sub) && (
-                <div className="flex pt-4 mt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                <div className="flex pt-4 mt-4" style={{ borderTop: '1px solid rgb(var(--line-rgb) / 0.07)' }}>
                   <Button size="sm" variant="outline" onClick={() => handleDispute(sub)}
                     isLoading={processingId === sub.id} disabled={processingId !== null}
                     icon={<Scale className="w-3.5 h-3.5" />}>
@@ -299,12 +299,12 @@ export const SubmissionsPanel: React.FC<SubmissionsPanelProps> = ({
 
               {/* Owner actions */}
               {isOwner && sub.status === 'PENDING' && (
-                <div className="flex gap-2 pt-4 mt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                <div className="flex gap-2 pt-4 mt-4" style={{ borderTop: '1px solid rgb(var(--line-rgb) / 0.07)' }}>
                   {confirmAccept === sub.id ? (
                     <div className="flex-1 flex items-center gap-3 flex-wrap">
                       <div className="flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                        <span className="t-meta" style={{ color: '#f59e0b' }}>
+                        <span className="t-meta" style={{ color: 'var(--warn)' }}>
                           {isFunded ? 'Your wallet will send the payout to this contributor.' : 'This will accept the submission.'}
                         </span>
                       </div>

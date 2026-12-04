@@ -91,7 +91,7 @@ const CopyButton: React.FC<{ value: string; label: string }> = ({ value, label }
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div>
     <p className="t-meta mb-1">{label}</p>
-    <div className="t-body-sm" style={{ color: '#d0d0e0' }}>{children}</div>
+    <div className="t-body-sm" style={{ color: 'var(--ink-2)' }}>{children}</div>
   </div>
 );
 
@@ -145,7 +145,7 @@ const ArbiterActions: React.FC<{
     }
   };
 
-  if (escrowError) return <p className="t-meta" style={{ color: '#ef4444' }}>{escrowError}</p>;
+  if (escrowError) return <p className="t-meta" style={{ color: 'var(--danger)' }}>{escrowError}</p>;
   if (!escrow) return <Skeleton className="h-16 w-full" />;
 
   // The chain is the source of truth; the DB may lag a few blocks behind.
@@ -157,11 +157,11 @@ const ArbiterActions: React.FC<{
     : `In your multisig, create a transaction to ${short(BOUNTY_ESCROW_ADDRESS)} with value 0 and this calldata.`;
 
   return (
-    <div className="rounded-xl p-4 space-y-3" style={{ background: '#0e0e14', border: '1px solid rgba(255,255,255,0.07)' }}>
+    <div className="rounded-xl p-4 space-y-3" style={{ background: 'var(--surface)', border: '1px solid rgb(var(--line-rgb) / 0.07)' }}>
       <div className="flex items-center justify-between flex-wrap gap-2">
         <span className="t-meta">
-          On-chain: <span style={{ color: '#d0d0e0' }}>{onChainStatus}</span> · holds{' '}
-          <span style={{ color: '#d0d0e0' }}>{formatTokenUnits(escrow.amount)} {dispute.bounty.currency}</span> · fee{' '}
+          On-chain: <span style={{ color: 'var(--ink-2)' }}>{onChainStatus}</span> · holds{' '}
+          <span style={{ color: 'var(--ink-2)' }}>{formatTokenUnits(escrow.amount)} {dispute.bounty.currency}</span> · fee{' '}
           {escrow.feeBps / 100}%
         </span>
         <CopyButton value={BOUNTY_ESCROW_ADDRESS} label="Copy contract" />
@@ -202,18 +202,18 @@ const ArbiterActions: React.FC<{
                 step="0.000001"
                 value={payout}
                 onChange={(e) => setPayout(e.target.value)}
-                className="block mt-1 w-40 bg-[#13131a] border border-white/10 rounded-lg px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-violet-500/50"
+                className="block mt-1 w-40 bg-[var(--surface-2)] border border-white/10 rounded-lg px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-violet-500/50"
               />
             </label>
             <Button size="sm" variant="ghost" onClick={() => setPayout(formatTokenUnits(escrow.amount))}>All</Button>
             <Button size="sm" variant="ghost" onClick={() => setPayout('0')}>None</Button>
           </div>
           {split && 'error' in split ? (
-            <p className="t-meta" style={{ color: '#ef4444' }}>{split.error}</p>
+            <p className="t-meta" style={{ color: 'var(--danger)' }}>{split.error}</p>
           ) : split && (
             <p className="t-meta">
-              Contributor receives <span style={{ color: '#10b981' }}>{formatTokenUnits(split.net)}</span> · platform fee{' '}
-              {formatTokenUnits(split.fee)} · creator refunded <span style={{ color: '#d0d0e0' }}>{formatTokenUnits(split.refund)}</span>
+              Contributor receives <span style={{ color: 'var(--ok)' }}>{formatTokenUnits(split.net)}</span> · platform fee{' '}
+              {formatTokenUnits(split.fee)} · creator refunded <span style={{ color: 'var(--ink-2)' }}>{formatTokenUnits(split.refund)}</span>
             </p>
           )}
           {split && !('error' in split) && (
@@ -237,7 +237,7 @@ const ArbiterActions: React.FC<{
         </>
       )}
 
-      {message && <p className="t-meta" style={{ color: '#a78bfa' }}>{message}</p>}
+      {message && <p className="t-meta" style={{ color: 'var(--accent-hi)' }}>{message}</p>}
     </div>
   );
 };
@@ -278,7 +278,7 @@ const DisputeCard: React.FC<{ dispute: AdminDispute; isOwnerWallet: boolean; onC
         </div>
         <div className="flex items-center gap-2">
           {dispute.status === 'REQUESTED' && left && (
-            <span className="t-meta flex items-center gap-1" style={{ color: left.urgent ? '#ef4444' : '#f59e0b' }}>
+            <span className="t-meta flex items-center gap-1" style={{ color: left.urgent ? 'var(--danger)' : 'var(--warn)' }}>
               <Clock className="w-3.5 h-3.5" />
               {left.passed ? 'Window to open has passed' : `Open on-chain: ${left.text}`}
             </span>
@@ -300,19 +300,19 @@ const DisputeCard: React.FC<{ dispute: AdminDispute; isOwnerWallet: boolean; onC
         <Field label={`Submission (${dispute.submission.status.toLowerCase()})`}>
           {dispute.submission.prUrl && (
             <a href={dispute.submission.prUrl} target="_blank" rel="noopener noreferrer"
-              className="flex items-center gap-1.5 mb-1 hover:text-violet-300" style={{ color: '#7c3aed' }}>
+              className="flex items-center gap-1.5 mb-1 hover:text-violet-300" style={{ color: 'var(--accent)' }}>
               <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
               <span className="truncate">{dispute.submission.prUrl}</span>
             </a>
           )}
           {dispute.submission.mergedAt && (
-            <p className="t-meta mb-1" style={{ color: '#10b981' }}>
+            <p className="t-meta mb-1" style={{ color: 'var(--ok)' }}>
               ✓ PR merged into the default branch {new Date(dispute.submission.mergedAt).toLocaleString()}
             </p>
           )}
           <p className="whitespace-pre-wrap">{dispute.submission.description}</p>
           {dispute.submission.rejectionReason && (
-            <p className="t-meta italic mt-1" style={{ color: '#ef4444' }}>
+            <p className="t-meta italic mt-1" style={{ color: 'var(--danger)' }}>
               Creator's rejection: {dispute.submission.rejectionReason}
             </p>
           )}
@@ -340,7 +340,7 @@ const DisputeCard: React.FC<{ dispute: AdminDispute; isOwnerWallet: boolean; onC
           <Button size="sm" variant="ghost" icon={<X className="w-3.5 h-3.5" />} isLoading={dismissing} onClick={dismiss}>
             Dismiss request
           </Button>
-          {error && <span className="t-meta" style={{ color: '#ef4444' }}>{error}</span>}
+          {error && <span className="t-meta" style={{ color: 'var(--danger)' }}>{error}</span>}
         </div>
       )}
     </div>
@@ -429,15 +429,15 @@ export const AdminDisputes: React.FC = () => {
       </div>
 
       {tab === 'active' && urgent > 0 && (
-        <div className="panel mb-6 flex items-center gap-2" style={{ borderColor: 'rgba(239,68,68,0.3)' }}>
+        <div className="panel mb-6 flex items-center gap-2" style={{ borderColor: 'rgb(var(--danger-rgb) / 0.3)' }}>
           <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0" />
-          <span className="t-body-sm" style={{ color: '#fca5a5' }}>
+          <span className="t-body-sm" style={{ color: 'var(--danger-hi)' }}>
             {urgent} request{urgent > 1 ? 's' : ''} must be opened on-chain within 24 hours.
           </span>
         </div>
       )}
 
-      {error && <p className="t-body-sm mb-4" style={{ color: '#ef4444' }}>{error}</p>}
+      {error && <p className="t-body-sm mb-4" style={{ color: 'var(--danger)' }}>{error}</p>}
 
       {disputes === null ? (
         <div className="space-y-4">
