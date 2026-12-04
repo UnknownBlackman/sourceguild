@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { BadgeCheck, Check, Copy, ExternalLink, Github, Link2, Pencil, ShieldCheck, UserX } from 'lucide-react';
+import { Check, Copy, ExternalLink, Github, Link2, Pencil, ShieldCheck, UserX } from 'lucide-react';
+import { GuildPassPanel } from '../components/GuildPassPanel';
 import { Button, EmptyState, Monogram, Skeleton } from '../components/UIComponents';
 import {
   ActivityHeatmap,
@@ -46,10 +47,14 @@ const CopyField: React.FC<{ label: string; value: string }> = ({ label, value })
 };
 
 /** Profile link and README badge, shown to the profile's owner. */
-const SharePanel: React.FC<{ handle: string }> = ({ handle }) => {
+const SharePanel: React.FC<{ handle: string; tierLabel: string; xp: number }> = ({ handle, tierLabel, xp }) => {
   const profileUrl = `${window.location.origin}${paths.user(handle)}`;
+  const shareUrl = api.passport.shareUrl(handle);
   const badgeUrl = api.passport.badgeUrl(handle);
   const markdown = `[![SourceGuild](${badgeUrl})](${profileUrl})`;
+  const tweet = `https://x.com/intent/post?text=${encodeURIComponent(
+    `My open-source work, verified on-chain: ${tierLabel}, ${xp.toLocaleString('en-US')} XP on @sourceguild`,
+  )}&url=${encodeURIComponent(shareUrl)}`;
   return (
     <section className="panel space-y-5">
       <div>
@@ -58,22 +63,23 @@ const SharePanel: React.FC<{ handle: string }> = ({ handle }) => {
       </div>
       <CopyField label="Profile link" value={profileUrl} />
       <div>
+        <CopyField label="Link with preview card (for social posts)" value={shareUrl} />
+        <div className="mt-2 flex items-center gap-4">
+          <a href={tweet} target="_blank" rel="noreferrer" className="t-meta inline-flex items-center gap-1 hover:text-white">
+            Post on X <ExternalLink className="w-3 h-3" />
+          </a>
+          <a href={api.passport.cardUrl(handle)} target="_blank" rel="noreferrer" className="t-meta inline-flex items-center gap-1 hover:text-white">
+            See the card <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      </div>
+      <div>
         <div className="flex items-center gap-3 mb-2">
           <p className="t-label">README badge</p>
           <img src={badgeUrl} alt="Your SourceGuild badge" height={20} />
         </div>
         <CopyField label="Markdown" value={markdown} />
         <p className="t-meta mt-2">Paste it into your GitHub profile README. It updates as your XP grows.</p>
-      </div>
-      <div className="rounded-xl border border-dashed border-white/12 p-4 flex items-start gap-3">
-        <BadgeCheck className="w-5 h-5 text-[var(--accent)] flex-shrink-0 mt-0.5" />
-        <div>
-          <p className="t-card-title">Guild Pass</p>
-          <p className="t-body-sm mt-0.5">
-            A soulbound NFT in your wallet whose tier follows your XP. Minting is coming soon. It's optional, and you'll
-            mint it once.
-          </p>
-        </div>
       </div>
     </section>
   );
@@ -222,7 +228,13 @@ export const Passport: React.FC = () => {
         </div>
 
         <div className="space-y-8">
-          {mine && <SharePanel handle={handleOf(user)} />}
+          {(mine || data.pass) && (
+            <section className="panel">
+              <GuildPassPanel pass={data.pass} mine={mine} compact onMinted={(pass) => setData({ ...data, pass })} />
+            </section>
+          )}
+
+          {mine && <SharePanel handle={handleOf(user)} tierLabel={data.tier.label} xp={data.xp} />}
 
           <section>
             <h2 className="t-section-title mb-4">Projects</h2>

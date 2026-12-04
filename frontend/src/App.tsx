@@ -18,6 +18,7 @@ import { ProjectDetail } from './pages/ProjectDetail';
 import { Leaderboard } from './pages/Leaderboard';
 import { Passport } from './pages/Passport';
 import { Welcome } from './pages/Welcome';
+import { Sponsor } from './pages/Sponsor';
 import { Bounty } from './types';
 import { WalletProvider, useWallet } from './contexts/WalletContext';
 import { AdminNav } from './components/AdminNav';
@@ -129,6 +130,7 @@ function AppRoutes() {
         <Route path="/dashboard" element={<Page><Dashboard onChangeViewToProfile={() => navigate(paths.settings)} /></Page>} />
         <Route path="/settings" element={<Page><Profile onBack={() => navigate(-1)} /></Page>} />
         <Route path="/faq" element={<Page><FAQ /></Page>} />
+        <Route path="/sponsor" element={<Page><Sponsor /></Page>} />
         <Route path="/admin" element={<Navigate to={paths.adminProjects} replace />} />
         <Route path="/admin/projects" element={<Page><AdminNav show={isAdmin} /><AdminProjects /></Page>} />
         <Route path="/admin/disputes" element={<Page><AdminNav show={isAdmin} /><AdminDisputes /></Page>} />

@@ -1,4 +1,5 @@
-import { concatHex, createPublicClient, encodeAbiParameters, http, keccak256, parseAbi, type Hex } from 'viem';
+import { concatHex, encodeAbiParameters, keccak256, parseAbi, type Hex } from 'viem';
+import { readClient } from '../lib/chains';
 
 /** What /proofs/contribution/:id returns. */
 export interface ProofData {
@@ -30,11 +31,6 @@ const REGISTRY_ABI = parseAbi([
   'function verify(bytes32[] proof, bytes32 root, bytes32 leaf) view returns (bool)',
   'function batches(bytes32 root) view returns ((uint64 anchoredAt, uint32 count, uint32 index))',
 ]);
-
-const RPC: Record<number, string | undefined> = {
-  8453: import.meta.env.VITE_BASE_RPC_URL || 'https://mainnet.base.org',
-  84532: import.meta.env.VITE_BASE_SEPOLIA_RPC_URL || 'https://sepolia.base.org',
-};
 
 /** OpenZeppelin StandardMerkleTree leaf: keccak256(keccak256(abi.encode(values))). */
 export function computeLeaf(types: string[], fields: string[], values: Record<string, string>): Hex {
@@ -70,11 +66,10 @@ export async function checkProof(p: ProofData): Promise<CheckResult> {
 
   const registry = (p.batch?.registry || p.registry) as Hex | null;
   const chainId = p.batch?.chainId ?? p.chainId;
-  const rpc = RPC[chainId] ?? (import.meta.env.VITE_PROOF_RPC_URL as string | undefined);
-  if (!registry || !rpc || !p.root || !p.proof) return { leafMatches, rootMatches, onChain: null, onChainError: 'No RPC for this chain' };
+  const client = readClient(chainId);
+  if (!registry || !client || !p.root || !p.proof) return { leafMatches, rootMatches, onChain: null, onChainError: 'No RPC for this chain' };
 
   try {
-    const client = createPublicClient({ transport: http(rpc) });
     const [verified, batch] = await Promise.all([
       client.readContract({ address: registry, abi: REGISTRY_ABI, functionName: 'verify', args: [p.proof, p.root, leaf] }),
       client.readContract({ address: registry, abi: REGISTRY_ABI, functionName: 'batches', args: [p.root] }),

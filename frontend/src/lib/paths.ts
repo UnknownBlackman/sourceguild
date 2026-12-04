@@ -13,6 +13,7 @@ export const paths = {
   dashboard: '/dashboard',
   settings: '/settings',
   faq: '/faq',
+  sponsor: '/sponsor',
   adminProjects: '/admin/projects',
   adminDisputes: '/admin/disputes',
 };

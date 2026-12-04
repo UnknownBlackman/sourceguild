@@ -18,6 +18,7 @@ import {
 import { Badge, Button, EmptyState, Skeleton } from '../components/UIComponents';
 import { useWallet } from '../contexts/WalletContext';
 import api from '../services/api';
+import { fundSyncerCalldata } from '../services/guildPass';
 
 // ───────────────────────── types ─────────────────────────
 
@@ -85,13 +86,14 @@ interface SettingRow {
   updatedAt: string | null;
 }
 
-type Tab = 'listed' | 'queue' | 'contributions' | 'proofs' | 'settings';
+type Tab = 'listed' | 'queue' | 'contributions' | 'proofs' | 'pass' | 'settings';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'listed', label: 'Listed' },
   { id: 'queue', label: 'Import queue' },
   { id: 'contributions', label: 'Contributions' },
   { id: 'proofs', label: 'Proofs' },
+  { id: 'pass', label: 'Guild Pass' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -815,6 +817,139 @@ const ProofsTab: React.FC = () => {
   );
 };
 
+// ───────────────────────── guild pass ─────────────────────────
+
+interface PassOverview {
+  contract: string | null;
+  contractUrl: string | null;
+  chainId: number;
+  canIssue: boolean;
+  canSync: boolean;
+  issuer: string | null;
+  syncer: string | null;
+  syncerBalanceWei: string | null;
+  pool: string | null;
+  poolBalanceWei: string | null;
+  minted: number;
+  dueForSync: number;
+  syncIntervalHours: number;
+  xpStaleDays: number;
+  lastSyncTx: string | null;
+  lastSyncTxUrl: string | null;
+  lastSyncedAt: string | null;
+}
+
+const PassTab: React.FC = () => {
+  const [data, setData] = useState<PassOverview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [fundEth, setFundEth] = useState('0.01');
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(() => {
+    api.admin.pass
+      .overview()
+      .then((r) => setData(r.data))
+      .catch((e) => setMessage({ ok: false, text: errMsg(e, 'Failed to load') }));
+  }, []);
+  useEffect(load, [load]);
+
+  if (!data) return <Skeleton className="h-48 w-full" />;
+  const syncerEth = data.syncerBalanceWei ? Number(BigInt(data.syncerBalanceWei)) / 1e18 : null;
+
+  const syncNow = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await api.admin.pass.syncNow();
+      setMessage({ ok: true, text: r.data.synced ? `Synced ${r.data.synced} passes.` : 'Everything is already in sync.' });
+    } catch (e) {
+      setMessage({ ok: false, text: errMsg(e, 'Sync failed') });
+    } finally {
+      setBusy(false);
+      load();
+    }
+  };
+
+  const copyCalldata = async () => {
+    await navigator.clipboard.writeText(fundSyncerCalldata(fundEth));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="panel grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div>
+          <p className="t-label">Minted</p>
+          <p className="t-stat mt-1 text-[1.75rem]">{data.minted}</p>
+        </div>
+        <div>
+          <p className="t-label">Waiting to sync</p>
+          <p className="t-stat mt-1 text-[1.75rem]">{data.dueForSync}</p>
+          <p className="t-meta">every {data.syncIntervalHours}h; XP-only changes after {data.xpStaleDays}d</p>
+        </div>
+        <div>
+          <p className="t-label">Syncer</p>
+          <p className="t-mono mt-2">{data.syncer ? short(data.syncer) : 'not set'}</p>
+          <p className="t-meta" style={syncerEth !== null && syncerEth < 0.001 ? { color: 'var(--danger)' } : undefined}>
+            {syncerEth === null ? '—' : `${syncerEth.toFixed(5)} ETH${syncerEth < 0.001 ? ' · fund from the pool' : ''}`}
+          </p>
+        </div>
+        <div>
+          <p className="t-label">Sponsor pool</p>
+          <p className="t-mono mt-2">{data.pool ? short(data.pool) : 'not set'}</p>
+          <p className="t-meta">{data.poolBalanceWei ? `${(Number(BigInt(data.poolBalanceWei)) / 1e18).toFixed(5)} ETH` : '—'}</p>
+        </div>
+      </div>
+
+      {(!data.canIssue || !data.canSync) && (
+        <p className="t-body-sm panel" style={{ color: 'var(--warn)' }}>
+          {!data.contract
+            ? 'Guild Pass is off. Set GUILD_PASS_ADDRESS, PASS_ISSUER_PRIVATE_KEY and PASS_SYNCER_PRIVATE_KEY on the backend (see docs/guild-pass.md).'
+            : !data.canIssue
+              ? 'Minting is off: PASS_ISSUER_PRIVATE_KEY is not set.'
+              : 'Syncing is off: PASS_SYNCER_PRIVATE_KEY is not set.'}
+        </p>
+      )}
+
+      <div className="flex items-center gap-3 flex-wrap">
+        <Button size="sm" disabled={!data.canSync || data.dueForSync === 0} isLoading={busy} onClick={syncNow}>
+          Sync now
+        </Button>
+        {data.lastSyncedAt && (
+          <span className="t-meta">
+            Last sync {new Date(data.lastSyncedAt).toLocaleString()}
+            {data.lastSyncTxUrl && (
+              <a href={data.lastSyncTxUrl} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 hover:text-white">
+                tx <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </span>
+        )}
+        {message && <span className="t-meta" style={{ color: message.ok ? 'var(--ok)' : 'var(--danger)' }}>{message.text}</span>}
+      </div>
+
+      {data.pool && (
+        <div className="panel space-y-3">
+          <p className="t-card-title">Top up the syncer from the pool</p>
+          <p className="t-body-sm">
+            The pool's owner (the multisig) calls <span className="font-mono">fundSyncer</span>. Create a transaction to{' '}
+            <span className="t-mono">{short(data.pool)}</span> with value 0 and this calldata:
+          </p>
+          <div className="flex items-center gap-3 flex-wrap">
+            <input className={`${inputCls} w-28 font-mono`} value={fundEth} onChange={(e) => setFundEth(e.target.value.trim())} aria-label="ETH to send" />
+            <span className="t-meta">ETH</span>
+            <Button size="sm" variant="outline" disabled={!/^\d*\.?\d+$/.test(fundEth)} onClick={copyCalldata}>
+              {copied ? 'Copied' : 'Copy fundSyncer calldata'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ───────────────────────── page ─────────────────────────
 
 export const AdminProjects: React.FC = () => {
@@ -866,6 +1001,7 @@ export const AdminProjects: React.FC = () => {
       {tab === 'queue' && <ProjectsTab key="queue" listed={false} />}
       {tab === 'contributions' && <ContributionsTab />}
       {tab === 'proofs' && <ProofsTab />}
+      {tab === 'pass' && <PassTab />}
       {tab === 'settings' && <SettingsTab />}
     </div>
   );

@@ -422,6 +422,9 @@ model GuildPass {
   owner        String
   onchainXp    Int       @default(0)
   onchainTier  Int       @default(0)
+  onchainLevel Int       @default(0)
+  contract     String // GuildPass address
+  mintTx       String?
   lastSyncTx   String?
   lastSyncedAt DateTime?
   createdAt    DateTime  @default(now())
@@ -429,7 +432,7 @@ model GuildPass {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([chainId, tokenId])
+  @@unique([chainId, contract, tokenId])
   @@map("guild_passes")
 }
 

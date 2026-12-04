@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, BadgeCheck, Check, Github, Loader2, ShieldCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, Check, Github, Loader2, ShieldCheck, Wallet } from 'lucide-react';
+import { GuildPassPanel } from '../components/GuildPassPanel';
 import { Button } from '../components/UIComponents';
 import { BrandMark } from '../components/Brand';
 import { TIER_TONE, formatXp } from '../components/Verified';
@@ -62,7 +63,6 @@ export const Welcome: React.FC = () => {
   const githubLogin = user.user?.githubLogin as string | undefined;
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [signing, setSigning] = useState(false);
-  const [passChoice, setPassChoice] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Poll the one-time check while it runs.
@@ -158,27 +158,13 @@ export const Welcome: React.FC = () => {
 
       {step === 4 && (
         <MotionDiv initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="panel mt-6">
-          <div className="flex items-start gap-4">
-            <span className="w-11 h-11 rounded-full border border-[var(--accent)]/40 flex items-center justify-center flex-shrink-0">
-              <BadgeCheck className="w-5 h-5 text-[var(--accent)]" />
-            </span>
-            <div className="flex-1">
-              <h2 className="t-section-title">Mint your Guild Pass?</h2>
-              <p className="t-body-sm mt-1">
-                A soulbound NFT in your wallet that shows your tier and updates as your XP grows. It's optional and you
-                mint it once. You can always do it later from your profile.
-              </p>
-              {passChoice ? (
-                <p className="t-meta mt-3">Minting opens soon. We'll offer it on your profile when it does.</p>
-              ) : null}
-              <div className="mt-4 flex flex-wrap gap-3">
-                <Button onClick={() => setPassChoice(true)} disabled={passChoice}>
-                  Mint now
-                </Button>
-                <Button variant="outline" onClick={() => navigate(profile)}>Skip for now</Button>
-              </div>
-            </div>
-          </div>
+          <p className="t-label mb-4">Mint your Guild Pass?</p>
+          <GuildPassPanel
+            pass={null}
+            mine
+            onMinted={() => navigate(profile)}
+            extraActions={<Button variant="outline" onClick={() => navigate(profile)}>Skip for now</Button>}
+          />
         </MotionDiv>
       )}
 

@@ -10,6 +10,7 @@ const COLUMNS: { title: string; links: [string, string][] }[] = [
       [paths.welcome, 'Get verified'],
       [paths.projects, 'Projects'],
       [paths.leaderboard, 'Leaderboard'],
+      [paths.sponsor, 'Sponsor syncs'],
     ],
   },
   {

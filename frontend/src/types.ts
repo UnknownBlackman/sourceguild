@@ -297,6 +297,7 @@ export interface PassportData {
   badges: string[];
   projects: { id: string; slug: string; name: string; logo: string | null; xp: number; contributions: number }[];
   activity: { date: string; count: number }[];
+  pass: import('./services/guildPass').PassInfo | null;
 }
 
 export interface PlatformOverview {

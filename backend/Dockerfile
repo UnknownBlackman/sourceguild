@@ -21,6 +21,9 @@ RUN npm run build --workspace=backend
 # Production image
 FROM node:20-alpine
 
+# Fonts for rendering Guild Pass share cards (PNG) with resvg.
+RUN apk add --no-cache font-dejavu
+
 WORKDIR /app
 
 # Copy built assets

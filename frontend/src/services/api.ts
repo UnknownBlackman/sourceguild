@@ -180,6 +180,16 @@ class ApiClient {
   passport = {
     get: (handle: string) => this.client.get(`/passport/${encodeURIComponent(handle)}`),
     badgeUrl: (handle: string) => `${API_BASE}/badge/${encodeURIComponent(handle)}.svg`,
+    cardUrl: (handle: string) => `${API_BASE}/passport/${encodeURIComponent(handle)}/card.png`,
+    /** Link with a preview card for social sites; redirects to the profile. */
+    shareUrl: (handle: string) => `${API_BASE}/share/u/${encodeURIComponent(handle)}`,
+    voucher: () => this.client.post('/passport/me/voucher'),
+    minted: (txHash: string) => this.client.post('/passport/me/minted', { txHash }),
+  };
+
+  pass = {
+    config: () => this.client.get('/pass/config'),
+    sponsors: () => this.client.get('/sponsors'),
   };
 
   // Admin: projects, contributions, settings, XP
@@ -221,6 +231,10 @@ class ApiClient {
       list: () => this.client.get('/admin/settings'),
       set: (key: string, value: number) => this.client.put(`/admin/settings/${encodeURIComponent(key)}`, { value }),
       reset: (key: string) => this.client.delete(`/admin/settings/${encodeURIComponent(key)}`),
+    },
+    pass: {
+      overview: () => this.client.get('/admin/pass'),
+      syncNow: () => this.client.post('/admin/pass/sync-now'),
     },
     proofs: {
       overview: () => this.client.get('/admin/proofs'),

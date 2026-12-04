@@ -3,6 +3,8 @@ import { ContributionStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LEVELS, tierFor } from '../xp/xp.constants';
 import { badgeSvg } from './badge-svg';
+import { GuildPassService } from './guild-pass.service';
+import { cardSvg, renderPng } from './share-card';
 
 const PUBLIC_USER = {
   id: true,
@@ -16,11 +18,16 @@ const PUBLIC_USER = {
 
 /**
  * A contributor's public record ("passport"): XP, tier, verified contributions and projects.
- * Addressed by GitHub login or wallet address. The Guild Pass NFT (later phase) mirrors this.
+ * Addressed by GitHub login or wallet address. The Guild Pass NFT mirrors it on-chain.
  */
 @Injectable()
 export class PassportService {
-  constructor(private prisma: PrismaService) {}
+  private cards = new Map<string, { at: number; png: Buffer }>();
+
+  constructor(
+    private prisma: PrismaService,
+    private guildPass: GuildPassService,
+  ) {}
 
   /** Resolves a handle: a 0x wallet address or a GitHub login (case-insensitive). */
   async findUser(handle: string) {
@@ -43,10 +50,11 @@ export class PassportService {
     const xp = rep?.points ?? 0;
     const level = rep?.level ?? 1;
 
-    const [rank, projects, activity] = await Promise.all([
+    const [rank, projects, activity, pass] = await Promise.all([
       xp > 0 ? this.prisma.reputation.count({ where: { points: { gt: xp } } }).then((n) => n + 1) : Promise.resolve(null),
       this.projects(user.id),
       this.activity(user.id),
+      this.guildPass.passOfUser(user.id),
     ]);
 
     return {
@@ -63,7 +71,33 @@ export class PassportService {
       badges: rep?.badges ?? [],
       projects,
       activity,
+      pass,
     };
+  }
+
+  /** PNG share card, cached briefly per handle and XP. */
+  async card(handle: string): Promise<Buffer> {
+    const p = await this.get(handle);
+    const key = `${p.user.id}:${p.xp}:${p.rank}`;
+    const hit = this.cards.get(key);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.png;
+    const png = renderPng(
+      cardSvg({
+        name: p.user.name || (p.user.githubLogin ? `@${p.user.githubLogin}` : `${p.user.walletAddress.slice(0, 6)}…${p.user.walletAddress.slice(-4)}`),
+        handle: p.user.githubLogin ? `github.com/${p.user.githubLogin}` : p.user.walletAddress,
+        tierLabel: p.tier.label,
+        tier: p.tier.tier,
+        level: p.level,
+        xp: p.xp,
+        contributions: p.contributions,
+        projects: p.projectsCount,
+        rank: p.rank,
+        topProjects: p.projects.map((x) => x.name),
+      }),
+    );
+    if (this.cards.size > 500) this.cards.clear();
+    this.cards.set(key, { at: Date.now(), png });
+    return png;
   }
 
   async badge(handle: string): Promise<string> {

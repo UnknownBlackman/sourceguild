@@ -17,3 +17,7 @@ remappings = [
 [rpc_endpoints]
 base = "${BASE_RPC_URL}"
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
+
+[lint]
+# The linter can't resolve the shared libs outside this project's root; compilation is unaffected.
+lint_on_build = false

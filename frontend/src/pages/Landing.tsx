@@ -24,7 +24,7 @@ const STEPS = [
   { numeral: 'I', title: 'Link', body: 'Connect your wallet and GitHub. We check the projects we track for your merged PRs from the last two years.' },
   { numeral: 'II', title: 'Contribute', body: 'Keep shipping to listed web3 projects. Code, docs and tests all count once a maintainer merges them.' },
   { numeral: 'III', title: 'Verify', body: 'Each merge is checked: default branch, merged by someone else, not a bot, not trivial. Then it earns XP.' },
-  { numeral: 'IV', title: 'Prove', body: 'Your record is public, anchored on-chain and portable: a profile, a README badge and, soon, a soulbound pass.' },
+  { numeral: 'IV', title: 'Prove', body: 'Your record is public, anchored on-chain and portable: a profile, a README badge and a soulbound pass.' },
 ];
 
 const RULES = [
@@ -38,7 +38,7 @@ const RULES = [
 const SHOWCASE = [
   { icon: Link2, title: 'A public profile', body: 'One link with your XP, tier, projects and every verified PR, each with a link to the merge.' },
   { icon: Github, title: 'A README badge', body: 'Drop one line of markdown into your GitHub profile. It updates as your XP grows.' },
-  { icon: BadgeCheck, title: 'A soulbound Guild Pass', body: "An NFT in your wallet whose tier follows your XP. Optional, and you mint it once. It's coming next." },
+  { icon: BadgeCheck, title: 'A soulbound Guild Pass', body: 'An NFT in your wallet whose tier follows your XP. Optional, minted once, and kept in sync for you.' },
 ];
 
 const Stat: React.FC<{ value: number | undefined; label: string }> = ({ value, label }) => (

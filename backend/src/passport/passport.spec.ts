@@ -27,7 +27,8 @@ describe('PassportService', () => {
       reputation: { findUnique: jest.fn().mockResolvedValue(rep), count: jest.fn().mockResolvedValue(2) },
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
-    return { service: new PassportService(prisma), prisma };
+    const guildPass: any = { passOfUser: jest.fn().mockResolvedValue(null) };
+    return { service: new PassportService(prisma, guildPass), prisma };
   }
 
   it('looks up wallet addresses exactly, lowercased', async () => {
