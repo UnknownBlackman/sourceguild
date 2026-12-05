@@ -1,0 +1,13 @@
+**/node_modules
+**/.env
+**/.env.*
+!**/env.example
+.git
+.turbo
+backend/dist
+backend/uploads
+backend/coverage
+frontend/dist
+contracts
+docs
+**/*.log

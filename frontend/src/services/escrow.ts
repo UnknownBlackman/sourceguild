@@ -1,18 +1,30 @@
-import { writeContract, waitForTransactionReceipt, readContract } from '@wagmi/core';
-import { parseUnits, type Address } from 'viem';
+import { writeContract, waitForTransactionReceipt, readContract, getAccount } from '@wagmi/core';
+import { encodeAbiParameters, encodeFunctionData, formatUnits, keccak256, parseUnits, type Address, type Hex } from 'viem';
 
-// review: Use .env addresses, and do not hardcode
-// Contract addresses on Base Sepolia
-export const BOUNTY_ESCROW_ADDRESS = '0x9f070843e9a64cce293acde7c3fd4ad4ff704e8a' as Address;
+// Defaults are the Base Sepolia deployment; override per environment in .env.
+export const BOUNTY_ESCROW_ADDRESS = (import.meta.env.VITE_ESCROW_CONTRACT ||
+  '0x0000000000000000000000000000000000000000') as Address;
 
-// Mock USDC - We'll deploy this or use an existing testnet USDC
-// For now, using a placeholder - will be updated after deploying MockUSDC
-export const USDC_ADDRESS = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as Address; // Base Sepolia USDC
+export const TOKEN_ADDRESSES: Record<'USDC' | 'USDT', Address> = {
+  USDC: (import.meta.env.VITE_USDC_CONTRACT || '0x036CbD53842c5426634e7929541eC2318f3dCF7e') as Address,
+  USDT: (import.meta.env.VITE_USDT_CONTRACT || '0x0000000000000000000000000000000000000000') as Address,
+};
 
-// USDC has 6 decimals
-export const USDC_DECIMALS = 6;
+/** USDC and USDT on Base both use 6 decimals. */
+export const TOKEN_DECIMALS = 6;
 
-// ERC20 ABI (minimal for approve and allowance)
+export type Currency = keyof typeof TOKEN_ADDRESSES;
+
+/** Mirrors BountyEscrow.Status */
+export enum EscrowStatus {
+  None = 0,
+  Locked = 1,
+  Disputed = 2,
+  Released = 3,
+  Refunded = 4,
+  Queued = 5, // auto-release queued after a PR merge; executable after releaseAt
+}
+
 export const ERC20_ABI = [
   {
     name: 'approve',
@@ -43,7 +55,6 @@ export const ERC20_ABI = [
   },
 ] as const;
 
-// BountyEscrow ABI (minimal for lockFunds)
 export const BOUNTY_ESCROW_ABI = [
   {
     name: 'lockFunds',
@@ -52,8 +63,36 @@ export const BOUNTY_ESCROW_ABI = [
     inputs: [
       { name: 'token', type: 'address' },
       { name: 'amount', type: 'uint256' },
-      { name: 'bountyId', type: 'uint256' },
+      { name: 'ref', type: 'bytes32' },
       { name: 'duration', type: 'uint256' },
+      { name: 'autoRelease', type: 'bool' },
+    ],
+    outputs: [{ name: 'id', type: 'bytes32' }],
+  },
+  {
+    name: 'release',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'id', type: 'bytes32' },
+      { name: 'contributor', type: 'address' },
+    ],
+    outputs: [],
+  },
+  {
+    name: 'refund',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [],
+  },
+  {
+    name: 'extend',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'id', type: 'bytes32' },
+      { name: 'extraTime', type: 'uint256' },
     ],
     outputs: [],
   },
@@ -61,88 +100,118 @@ export const BOUNTY_ESCROW_ABI = [
     name: 'getEscrow',
     type: 'function',
     stateMutability: 'view',
-    inputs: [{ name: 'bountyId', type: 'uint256' }],
+    inputs: [{ name: 'id', type: 'bytes32' }],
     outputs: [
-      { name: 'token', type: 'address' },
-      { name: 'amount', type: 'uint256' },
-      { name: 'company', type: 'address' },
-      { name: 'contributor', type: 'address' },
-      { name: 'isLocked', type: 'bool' },
-      { name: 'isReleased', type: 'bool' },
-      { name: 'isRefunded', type: 'bool' },
-      { name: 'expirationTime', type: 'uint256' },
+      {
+        name: '',
+        type: 'tuple',
+        components: [
+          { name: 'token', type: 'address' },
+          { name: 'feeBps', type: 'uint16' },
+          { name: 'status', type: 'uint8' },
+          { name: 'company', type: 'address' },
+          { name: 'expiresAt', type: 'uint64' },
+          { name: 'contributor', type: 'address' },
+          { name: 'disputedAt', type: 'uint64' },
+          { name: 'amount', type: 'uint256' },
+          { name: 'autoRelease', type: 'bool' },
+          { name: 'releaseAt', type: 'uint64' },
+        ],
+      },
     ],
   },
   {
-    name: 'refund',
+    name: 'cancelQueuedRelease',
     type: 'function',
     stateMutability: 'nonpayable',
-    inputs: [{ name: 'bountyId', type: 'uint256' }],
+    inputs: [{ name: 'id', type: 'bytes32' }],
     outputs: [],
   },
   {
-    name: 'extendBounty',
+    name: 'executeRelease',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [],
+  },
+  {
+    name: 'openDispute',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [],
+  },
+  {
+    name: 'resolveDispute',
     type: 'function',
     stateMutability: 'nonpayable',
     inputs: [
-      { name: 'bountyId', type: 'uint256' },
-      { name: 'extraTime', type: 'uint256' },
+      { name: 'id', type: 'bytes32' },
+      { name: 'contributor', type: 'address' },
+      { name: 'contributorAmount', type: 'uint256' },
     ],
     outputs: [],
   },
+  {
+    name: 'owner',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'address' }],
+  },
+  {
+    name: 'DISPUTE_WINDOW',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'uint256' }],
+  },
 ] as const;
 
-/**
- * Convert a human-readable amount to USDC's 6-decimal format
- */
-export function toUSDCAmount(amount: number): bigint {
-  return parseUnits(amount.toString(), USDC_DECIMALS);
+export function toTokenUnits(amount: number): bigint {
+  return parseUnits(amount.toString(), TOKEN_DECIMALS);
 }
 
-/**
- * Approve BountyEscrow to spend USDC
- */
-export async function approveUSDC(
-  config: any,
-  amount: bigint
-): Promise<`0x${string}`> {
-  const hash = await writeContract(config, {
-    address: USDC_ADDRESS,
-    abi: ERC20_ABI,
-    functionName: 'approve',
-    args: [BOUNTY_ESCROW_ADDRESS, amount],
-  });
+/** Bounty UUID → bytes32 ref passed to lockFunds. Must match the backend's BlockchainService.bountyRef. */
+export function bountyRef(bountyId: string): Hex {
+  const hex = bountyId.replace(/-/g, '').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(hex)) throw new Error(`Invalid bounty id: ${bountyId}`);
+  return `0x${hex.padStart(64, '0')}`;
+}
 
-  // Wait for confirmation
-  await waitForTransactionReceipt(config, { hash });
+/** Same derivation as BountyEscrow.escrowId(company, ref). */
+export function escrowId(company: Address, bountyId: string): Hex {
+  return keccak256(
+    encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [company, bountyRef(bountyId)]),
+  );
+}
 
+/** Escrow id for a bounty funded by the currently connected wallet. */
+function connectedEscrowId(config: any, bountyId: string): Hex {
+  const { address } = getAccount(config);
+  if (!address) throw new Error('Connect the wallet that funded this bounty');
+  return escrowId(address, bountyId);
+}
+
+async function send(config: any, request: Parameters<typeof writeContract>[1]): Promise<Hex> {
+  const hash = await writeContract(config, request);
+  const receipt = await waitForTransactionReceipt(config, { hash });
+  if (receipt.status !== 'success') throw new Error('Transaction reverted');
   return hash;
 }
 
-/**
- * Check current allowance for BountyEscrow
- */
-export async function checkAllowance(
-  config: any,
-  ownerAddress: Address
-): Promise<bigint> {
+export async function checkAllowance(config: any, currency: Currency, owner: Address): Promise<bigint> {
   return readContract(config, {
-    address: USDC_ADDRESS,
+    address: TOKEN_ADDRESSES[currency],
     abi: ERC20_ABI,
     functionName: 'allowance',
-    args: [ownerAddress, BOUNTY_ESCROW_ADDRESS],
+    args: [owner, BOUNTY_ESCROW_ADDRESS],
   });
 }
 
-/**
- * Check USDC balance of an address
- */
-export async function checkBalance(
-  config: any,
-  address: Address
-): Promise<bigint> {
+export async function checkBalance(config: any, currency: Currency, address: Address): Promise<bigint> {
   return readContract(config, {
-    address: USDC_ADDRESS,
+    address: TOKEN_ADDRESSES[currency],
     abi: ERC20_ABI,
     functionName: 'balanceOf',
     args: [address],
@@ -150,107 +219,170 @@ export async function checkBalance(
 }
 
 /**
- * Helper to convert UUID or number string to BigInt
- */
-function uuidToUint256(bountyId: string | bigint): bigint {
-  if (typeof bountyId === 'bigint') return bountyId;
-  // If it's a UUID (contains dashes), treat as hex
-  if (bountyId.includes('-')) {
-    return BigInt('0x' + bountyId.replace(/-/g, ''));
-  }
-  // Otherwise treat as decimal number string
-  return BigInt(bountyId);
-}
-
-/**
- * Lock funds in BountyEscrow for a bounty
- */
-export async function lockFunds(
-  config: any,
-  amount: bigint,
-  bountyId: string | bigint,
-  durationInSeconds: number
-): Promise<`0x${string}`> {
-  const hash = await writeContract(config, {
-    address: BOUNTY_ESCROW_ADDRESS,
-    abi: BOUNTY_ESCROW_ABI,
-    functionName: 'lockFunds',
-    args: [USDC_ADDRESS, amount, uuidToUint256(bountyId), BigInt(durationInSeconds)],
-  });
-
-  // Wait for confirmation
-  await waitForTransactionReceipt(config, { hash });
-
-  return hash;
-}
-
-/**
- * Full escrow flow: approve + lock in one operation
+ * Fund a bounty: approve the token (if needed), then lock it in escrow.
  */
 export async function approveAndLockFunds(
   config: any,
   amount: number,
-  bountyId: string | bigint,
+  currency: Currency,
+  bountyId: string,
   durationInDays: number,
+  autoRelease: boolean,
   onApprovalStart?: () => void,
-  onApprovalComplete?: (hash: `0x${string}`) => void,
+  onApprovalComplete?: (hash: Hex | null) => void,
   onLockStart?: () => void,
-  onLockComplete?: (hash: `0x${string}`) => void
-): Promise<{ approvalHash: `0x${string}`; lockHash: `0x${string}` }> {
-  const amountInWei = toUSDCAmount(amount);
-  const durationInSeconds = durationInDays * 24 * 60 * 60;
+  onLockComplete?: (hash: Hex) => void,
+): Promise<{ approvalHash: Hex | null; lockHash: Hex }> {
+  const { address } = getAccount(config);
+  if (!address) throw new Error('Wallet not connected');
 
-  // Step 1: Approve
+  const token = TOKEN_ADDRESSES[currency];
+  const units = toTokenUnits(amount);
+  const durationInSeconds = BigInt(durationInDays * 24 * 60 * 60);
+
   onApprovalStart?.();
-  const approvalHash = await approveUSDC(config, amountInWei);
+  let approvalHash: Hex | null = null;
+  if ((await checkAllowance(config, currency, address)) < units) {
+    approvalHash = await send(config, {
+      address: token,
+      abi: ERC20_ABI,
+      functionName: 'approve',
+      args: [BOUNTY_ESCROW_ADDRESS, units],
+    });
+  }
   onApprovalComplete?.(approvalHash);
 
-  // Step 2: Lock funds
   onLockStart?.();
-  const lockHash = await lockFunds(config, amountInWei, bountyId, durationInSeconds);
+  const lockHash = await send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'lockFunds',
+    args: [token, units, bountyRef(bountyId), durationInSeconds, autoRelease],
+  });
   onLockComplete?.(lockHash);
 
   return { approvalHash, lockHash };
 }
 
-/**
- * Refund locked funds from escrow (only after expiration)
- */
-export async function refundFunds(
-  config: any,
-  bountyId: string | bigint
-): Promise<`0x${string}`> {
-  const hash = await writeContract(config, {
+/** Approve a contributor and pay them. Must be sent from the wallet that funded the bounty. */
+export async function releaseFunds(config: any, bountyId: string, contributor: Address): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'release',
+    args: [connectedEscrowId(config, bountyId), contributor],
+  });
+}
+
+/** Reclaim funds. Allowed from expiry + DISPUTE_WINDOW (3 days) onward. */
+export async function refundFunds(config: any, bountyId: string): Promise<Hex> {
+  return send(config, {
     address: BOUNTY_ESCROW_ADDRESS,
     abi: BOUNTY_ESCROW_ABI,
     functionName: 'refund',
-    args: [uuidToUint256(bountyId)],
+    args: [connectedEscrowId(config, bountyId)],
   });
-
-  // Wait for confirmation
-  await waitForTransactionReceipt(config, { hash });
-
-  return hash;
 }
 
 /**
- * Extend bounty expiration time on chain
+ * Veto a queued auto-release. The escrow goes to the platform arbiter, not back to you.
+ * Must be sent from the wallet that funded the bounty.
  */
-export async function extendBountyOnChain(
-  config: any,
-  bountyId: string | bigint,
-  additionalDays: number
-): Promise<`0x${string}`> {
-  const additionalSeconds = additionalDays * 24 * 60 * 60;
-  const hash = await writeContract(config, {
+export async function cancelQueuedRelease(config: any, bountyId: string): Promise<Hex> {
+  return send(config, {
     address: BOUNTY_ESCROW_ADDRESS,
     abi: BOUNTY_ESCROW_ABI,
-    functionName: 'extendBounty',
-    args: [uuidToUint256(bountyId), BigInt(additionalSeconds)],
+    functionName: 'cancelQueuedRelease',
+    args: [connectedEscrowId(config, bountyId)],
   });
+}
 
-  // Wait for confirmation
-  await waitForTransactionReceipt(config, { hash });
+/** Pay out a queued release whose veto window has passed. Anyone can send this. */
+export async function executeQueuedRelease(config: any, escrowIdHex: Hex): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'executeRelease',
+    args: [escrowIdHex],
+  });
+}
 
-  return hash;
+export async function extendBountyOnChain(config: any, bountyId: string, additionalDays: number): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'extend',
+    args: [connectedEscrowId(config, bountyId), BigInt(additionalDays * 24 * 60 * 60)],
+  });
+}
+
+// ───────────────────────── arbiter (escrow owner) ─────────────────────────
+
+export interface EscrowState {
+  token: Address;
+  feeBps: number;
+  status: EscrowStatus;
+  company: Address;
+  expiresAt: bigint;
+  contributor: Address;
+  disputedAt: bigint;
+  amount: bigint;
+  autoRelease: boolean;
+  releaseAt: bigint;
+}
+
+export async function readEscrow(config: any, id: Hex): Promise<EscrowState> {
+  const e = await readContract(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'getEscrow',
+    args: [id],
+  });
+  return { ...e, status: e.status as EscrowStatus };
+}
+
+export async function readEscrowOwner(config: any): Promise<Address> {
+  return readContract(config, { address: BOUNTY_ESCROW_ADDRESS, abi: BOUNTY_ESCROW_ABI, functionName: 'owner' });
+}
+
+export function formatTokenUnits(units: bigint): string {
+  return formatUnits(units, TOKEN_DECIMALS);
+}
+
+/** Same split as BountyEscrow._split. */
+export function splitFee(amount: bigint, feeBps: number) {
+  const fee = (amount * BigInt(feeBps)) / 10_000n;
+  return { payout: amount - fee, fee };
+}
+
+/** Calldata for a multisig (e.g. Safe Transaction Builder): to = BOUNTY_ESCROW_ADDRESS, value = 0. */
+export function openDisputeCalldata(id: Hex): Hex {
+  return encodeFunctionData({ abi: BOUNTY_ESCROW_ABI, functionName: 'openDispute', args: [id] });
+}
+
+export function resolveDisputeCalldata(id: Hex, contributor: Address, contributorAmount: bigint): Hex {
+  return encodeFunctionData({
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'resolveDispute',
+    args: [id, contributor, contributorAmount],
+  });
+}
+
+/** Direct send, for when the connected wallet is itself the owner (e.g. on testnet). */
+export async function openDisputeOnChain(config: any, id: Hex): Promise<Hex> {
+  return send(config, { address: BOUNTY_ESCROW_ADDRESS, abi: BOUNTY_ESCROW_ABI, functionName: 'openDispute', args: [id] });
+}
+
+export async function resolveDisputeOnChain(
+  config: any,
+  id: Hex,
+  contributor: Address,
+  contributorAmount: bigint,
+): Promise<Hex> {
+  return send(config, {
+    address: BOUNTY_ESCROW_ADDRESS,
+    abi: BOUNTY_ESCROW_ABI,
+    functionName: 'resolveDispute',
+    args: [id, contributor, contributorAmount],
+  });
 }

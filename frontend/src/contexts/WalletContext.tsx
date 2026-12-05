@@ -34,6 +34,15 @@ createAppKit({
     send: false,
     history: false,
   },
+  // Match the Guild Ledger palette (see index.css) in the connect button and modal.
+  themeMode: 'dark',
+  themeVariables: {
+    '--w3m-accent': '#e2b04a',
+    '--w3m-color-mix': '#151310',
+    '--w3m-color-mix-strength': 40,
+    '--w3m-font-family': '"Instrument Sans", system-ui, sans-serif',
+    '--w3m-border-radius-master': '2px',
+  },
 });
 
 interface WalletContextValue {

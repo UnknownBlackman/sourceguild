@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
+import { Loader2 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
+import { Footer } from './components/Footer';
 import { Landing } from './pages/Landing';
 import { Marketplace } from './pages/Marketplace';
 import { Dashboard } from './pages/Dashboard';
@@ -8,212 +11,147 @@ import { BountyDetail } from './pages/BountyDetail';
 import { FAQ } from './pages/FAQ';
 import { PostBounty } from './pages/PostBounty';
 import { Profile } from './pages/Profile';
-import { Bounty, ViewState } from './types';
-import { WalletProvider } from './contexts/WalletContext';
+import { AdminDisputes } from './pages/AdminDisputes';
+import { AdminProjects } from './pages/AdminProjects';
+import { Projects } from './pages/Projects';
+import { ProjectDetail } from './pages/ProjectDetail';
+import { Leaderboard } from './pages/Leaderboard';
+import { Passport } from './pages/Passport';
+import { Welcome } from './pages/Welcome';
+import { Sponsor } from './pages/Sponsor';
+import { Bounty } from './types';
+import { WalletProvider, useWallet } from './contexts/WalletContext';
+import { AdminNav } from './components/AdminNav';
+import { EmptyState } from './components/UIComponents';
+import { completeGitHubLinkFromUrl } from './services/github';
+import { GITHUB_LINK_RESULT_KEY } from './components/GitHubConnection';
+import api from './services/api';
+import { legacyRedirect, paths } from './lib/paths';
 
-// Workaround for TypeScript errors with framer-motion props
 const MotionDiv = motion.div as any;
 
-export default function App() {
-  const [view, setView] = useState<ViewState>('landing');
-  const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
-
-  // Handle view changes with history
-  const handleViewChange = (newView: ViewState, bountyData?: Bounty) => {
-    setView(newView);
-    const state: any = { view: newView };
-    if (bountyData) {
-      state.bounty = bountyData;
-      setSelectedBounty(bountyData);
-    }
-    window.history.pushState(state, '', `?view=${newView}`);
-  };
-
-  const handleBountySelect = (bounty: Bounty) => {
-    handleViewChange('detail', bounty);
-    window.scrollTo(0, 0);
-  };
-
-  // Sync with history on mount and back button
+/** Fade between pages and start each one at the top. */
+const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   useEffect(() => {
-    const handlePopState = (event: PopStateEvent) => {
-      if (event.state?.view) {
-        setView(event.state.view);
-        if (event.state.bounty) {
-          setSelectedBounty(event.state.bounty);
-        }
-      } else {
-        // Fallback or default
-        setView('landing');
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-
-    // Initial load
-    const params = new URLSearchParams(window.location.search);
-    const viewParam = params.get('view') as ViewState;
-    if (viewParam && ['landing', 'marketplace', 'dashboard', 'detail', 'faq', 'post-bounty', 'profile'].includes(viewParam)) {
-      // If detail view but no bounty selected (e.g. refresh), fallback to marketplace
-      if (viewParam === 'detail') {
-        setView('marketplace');
-        window.history.replaceState({ view: 'marketplace' }, '', '?view=marketplace');
-      } else {
-        setView(viewParam);
-      }
-    }
-
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.scrollTo(0, 0);
   }, []);
+  return (
+    <MotionDiv
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+      className="w-full"
+    >
+      {children}
+    </MotionDiv>
+  );
+};
 
-  // Scroll to top on view change
+/** /bounties/:id: uses the bounty passed in navigation state, or loads it (deep links, refresh). */
+const BountyRoute: React.FC = () => {
+  const { id } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const passed = (location.state as { bounty?: Bounty } | null)?.bounty;
+  const [bounty, setBounty] = useState<Bounty | null | undefined>(passed?.id === id ? passed : undefined);
+
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [view]);
+    if (bounty?.id === id) return;
+    setBounty(undefined);
+    api.bounties
+      .getById(id!)
+      .then((res) => setBounty(res.data))
+      .catch(() => setBounty(null));
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (bounty === undefined) {
+    return (
+      <div className="flex justify-center py-32">
+        <Loader2 className="w-7 h-7 animate-spin text-[var(--accent)]" />
+      </div>
+    );
+  }
+  if (bounty === null) {
+    return <EmptyState icon={<span>?</span>} title="Bounty not found" description="It may have been removed." />;
+  }
+  return <BountyDetail bounty={bounty} onBack={() => navigate(paths.bounties)} />;
+};
+
+function AppRoutes() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user } = useWallet();
+  const role = (user.user as { role?: string } | null)?.role;
+  const isAdmin = role === 'ADMIN' || role === 'MODERATOR';
+  const openBounty = (b: Bounty) => navigate(paths.bounty(b.id), { state: { bounty: b } });
+
+  useEffect(() => {
+    // Returning from GitHub's OAuth redirect: link the account, then reload so the session refetches.
+    completeGitHubLinkFromUrl().then((result) => {
+      if (!result) return;
+      if ('error' in result) {
+        sessionStorage.setItem(GITHUB_LINK_RESULT_KEY, JSON.stringify(result));
+        window.location.replace(paths.settings);
+      } else {
+        // First link: show the one-time check of past contributions.
+        window.location.replace(paths.welcome);
+      }
+    });
+    const legacy = legacyRedirect(location.search);
+    if (legacy && location.pathname === '/') navigate(legacy, { replace: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <WalletProvider>
-
-      <div className="min-h-screen flex flex-col bg-background text-slate-200 font-sans selection:bg-primary/30">
-
-        <Navbar
-          currentView={view}
-          onChangeView={handleViewChange}
+    <AnimatePresence mode="wait">
+      <Routes location={location} key={location.pathname}>
+        <Route
+          path="/"
+          element={
+            <Page>
+              <Landing />
+            </Page>
+          }
         />
+        <Route path="/projects" element={<Page><Projects /></Page>} />
+        <Route path="/projects/:slug" element={<Page><ProjectDetail /></Page>} />
+        <Route path="/leaderboard" element={<Page><Leaderboard /></Page>} />
+        <Route path="/u/:handle" element={<Page><Passport /></Page>} />
+        <Route path="/welcome" element={<Page><Welcome /></Page>} />
+        <Route
+          path="/bounties"
+          element={<Page><Marketplace onSelectBounty={openBounty} onPostBounty={() => navigate(paths.newBounty)} /></Page>}
+        />
+        <Route
+          path="/bounties/new"
+          element={<Page><PostBounty onBack={() => navigate(paths.bounties)} onSuccess={() => navigate(paths.bounties)} /></Page>}
+        />
+        <Route path="/bounties/:id" element={<Page><BountyRoute /></Page>} />
+        <Route path="/dashboard" element={<Page><Dashboard onChangeViewToProfile={() => navigate(paths.settings)} /></Page>} />
+        <Route path="/settings" element={<Page><Profile onBack={() => navigate(-1)} /></Page>} />
+        <Route path="/faq" element={<Page><FAQ /></Page>} />
+        <Route path="/sponsor" element={<Page><Sponsor /></Page>} />
+        <Route path="/admin" element={<Navigate to={paths.adminProjects} replace />} />
+        <Route path="/admin/projects" element={<Page><AdminNav show={isAdmin} /><AdminProjects /></Page>} />
+        <Route path="/admin/disputes" element={<Page><AdminNav show={isAdmin} /><AdminDisputes /></Page>} />
+        <Route path="*" element={<Navigate to={paths.home} replace />} />
+      </Routes>
+    </AnimatePresence>
+  );
+}
 
-        <main className="flex-grow">
-          <AnimatePresence mode="wait">
-            {view === 'landing' && (
-              <MotionDiv
-                key="landing"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <Landing
-                  onGetStarted={() => handleViewChange('marketplace')}
-                  onPostBounty={() => handleViewChange('post-bounty')}
-                />
-              </MotionDiv>
-            )}
-
-            {view === 'marketplace' && (
-              <MotionDiv
-                key="marketplace"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <Marketplace
-                  onSelectBounty={handleBountySelect}
-                  onPostBounty={() => handleViewChange('post-bounty')}
-                />
-              </MotionDiv>
-            )}
-
-            {view === 'dashboard' && (
-              <MotionDiv
-                key="dashboard"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <Dashboard onChangeViewToProfile={() => handleViewChange('profile')} />
-              </MotionDiv>
-            )}
-
-            {view === 'detail' && selectedBounty && (
-              <MotionDiv
-                key="detail"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <BountyDetail
-                  bounty={selectedBounty}
-                  onBack={() => handleViewChange('marketplace')}
-                />
-              </MotionDiv>
-            )}
-
-            {view === 'faq' && (
-              <MotionDiv
-                key="faq"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <FAQ />
-              </MotionDiv>
-            )}
-
-            {view === 'post-bounty' && (
-              <MotionDiv
-                key="post-bounty"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <PostBounty
-                  onBack={() => handleViewChange('marketplace')}
-                  onSuccess={() => handleViewChange('marketplace')}
-                />
-              </MotionDiv>
-            )}
-
-            {view === 'profile' && (
-              <MotionDiv
-                key="profile"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.3 }}
-                className="w-full"
-              >
-                <Profile onBack={() => handleViewChange('dashboard')} />
-              </MotionDiv>
-            )}
-          </AnimatePresence>
-        </main>
-
-        {/* Footer */}
-        <footer
-          className="mt-auto py-10"
-          style={{ borderTop: '1px solid rgba(255,255,255,0.07)', background: '#06060a' }}
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="font-display font-bold text-base text-white tracking-tight">
-              source
-              <span style={{
-                background: 'linear-gradient(135deg,#a78bfa,#818cf8)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-              }}>
-                guild
-              </span>
-            </span>
-            <p className="t-meta">© 2026 sourceguild. All rights reserved.</p>
-            <div className="flex items-center gap-5">
-              {['Terms', 'Privacy', 'Discord', 'GitHub'].map(link => (
-                <a key={link} href="#" className="t-meta transition-colors hover:text-slate-300">{link}</a>
-              ))}
-            </div>
-          </div>
-        </footer>
-      </div>
-    </WalletProvider >
+export default function App() {
+  return (
+    <WalletProvider>
+      <BrowserRouter>
+        <div className="min-h-screen flex flex-col bg-background text-slate-200 font-sans selection:bg-primary/30">
+          <Navbar />
+          <main className="flex-grow">
+            <AppRoutes />
+          </main>
+          <Footer />
+        </div>
+      </BrowserRouter>
+    </WalletProvider>
   );
 }

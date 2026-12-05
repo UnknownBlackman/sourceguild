@@ -35,8 +35,8 @@ export class BountiesController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a bounty' })
-  async update(@Param('id') id: string, @Body() dto: Partial<CreateBountyDto>) {
-    return this.bountiesService.update(id, dto);
+  async update(@Param('id') id: string, @Body() dto: Partial<CreateBountyDto>, @Request() req: any) {
+    return this.bountiesService.update(id, dto, req.user.sub);
   }
 
   @Post(':id/claim')
@@ -58,17 +58,17 @@ export class BountiesController {
   @Patch(':id/escrow')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Update bounty escrow transaction hash' })
-  async updateEscrow(@Param('id') id: string, @Body() dto: UpdateEscrowDto) {
-    return this.bountiesService.updateEscrowTxHash(id, dto.escrowTxHash);
+  @ApiOperation({ summary: 'Record bounty funding (verified against the escrow contract)' })
+  async updateEscrow(@Param('id') id: string, @Body() dto: UpdateEscrowDto, @Request() req: any) {
+    return this.bountiesService.updateEscrowTxHash(id, dto.escrowTxHash, req.user.sub);
   }
 
   @Patch(':id/extend')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Extend bounty duration' })
-  async extendBounty(@Param('id') id: string, @Body() dto: { additionalDays: number }) {
-    return this.bountiesService.extendBounty(id, dto.additionalDays);
+  async extendBounty(@Param('id') id: string, @Body() dto: { additionalDays: number }, @Request() req: any) {
+    return this.bountiesService.extendBounty(id, Number(dto.additionalDays), req.user.sub);
   }
 
   @Delete(':id')

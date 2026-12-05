@@ -1,389 +1,444 @@
 @import "tailwindcss";
 
 /* ================================================================
-   SOURCEGUILD — Premium Web3 Design System
-   Inspired by: Linear, Vercel, Uniswap, Rainbow
+   SOURCEGUILD — "Guild Ledger" design system
+
+   A guild is a workshop with a ledger: warm ink and parchment, brass
+   for value, verdigris for verified work, and a monospaced ledger
+   voice for every amount, address and hash.
+
+   Tokens live in two places:
+     :root   → semantic CSS variables used by inline styles (var(--ink-1)…)
+     @theme  → Tailwind tokens; the default palettes Tailwind classes use
+               (violet, slate, emerald…) are re-pointed at this palette, so
+               existing utility classes pick up the new look.
    ================================================================ */
 
+:root {
+  /* Surfaces: warm ink, lightest last */
+  --bg: #0d0c0a;
+  --surface: #151310;
+  --surface-2: #1b1915;
+  --surface-3: #24211c;
+
+  /* Parchment ink, strongest first */
+  --ink-1: #f2ecdf;
+  --ink-2: #d6cebe;
+  --ink-3: #a29a8a;
+  --ink-4: #8a8274;   /* ≥4.5:1 on every surface (WCAG AA for small text) */
+
+  /* Brass: value, primary actions */
+  --accent: #e2b04a;
+  --accent-hi: #f2cb78;
+  --accent-lo: #b8862b;
+  --on-accent: #1a1408;
+
+  /* Status */
+  --ok: #5fb49c;        /* verdigris: verified, paid */
+  --warn: #e0913c;      /* copper: pending, deadlines */
+  --danger: #e2604a;    /* vermilion: rejected, errors */
+  --danger-hi: #f2a08f;
+  --info: #7ba7c9;      /* steel */
+
+  /* RGB triplets for translucent fills: rgb(var(--accent-rgb) / 0.1) */
+  --line-rgb: 237 228 208;
+  --accent-rgb: 226 176 74;
+  --ok-rgb: 95 180 156;
+  --warn-rgb: 224 145 60;
+  --danger-rgb: 226 96 74;
+  --info-rgb: 123 167 201;
+  --shadow-rgb: 0 0 0;
+
+  --line: rgb(var(--line-rgb) / 0.08);
+  --line-strong: rgb(var(--line-rgb) / 0.16);
+
+  --radius: 14px;
+  --radius-sm: 9px;
+}
+
 @theme {
-  /* --- Brand Colors --- */
-  --color-primary: #7c3aed;
-  --color-primary-hover: #6d28d9;
-  --color-primary-light: #8b5cf6;
-  --color-secondary: #4f46e5;
-  --color-accent: #06b6d4;
-  --color-accent-hover: #0891b2;
+  /* --- Fonts --- */
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* --- Backgrounds (true rich blacks) --- */
-  --color-background: #06060a;
-  --color-surface: #0e0e14;
-  --color-surface-2: #13131a;
-  --color-surface-3: #1a1a24;
-  --color-surface-hover: #1f1f2d;
+  /* --- Brand --- */
+  --color-primary: #e2b04a;
+  --color-primary-hover: #edc266;
+  --color-primary-light: #f2cb78;
+  --color-secondary: #b8862b;
+  --color-accent: #5fb49c;
+  --color-accent-hover: #6fc2a9;
 
-  /* --- Borders --- */
-  --color-border: rgba(255, 255, 255, 0.07);
-  --color-border-hover: rgba(255, 255, 255, 0.14);
-  --color-border-strong: rgba(255, 255, 255, 0.18);
+  --color-background: #0d0c0a;
+  --color-surface: #151310;
+  --color-surface-2: #1b1915;
+  --color-surface-3: #24211c;
+  --color-surface-hover: #2a2620;
 
-  /* --- Foreground Text --- */
-  --color-text-primary: #f0f0f8;
-  --color-text-secondary: #9090a8;
-  --color-text-muted: #5a5a70;
+  --color-border: rgb(237 228 208 / 0.08);
+  --color-border-hover: rgb(237 228 208 / 0.16);
+  --color-border-strong: rgb(237 228 208 / 0.22);
 
-  /* --- Slate (overridden to zinc-dark tones for more refined look) --- */
-  --color-slate-950: #06060a;
-  --color-slate-900: #0e0e14;
-  --color-slate-800: #1a1a24;
-  --color-slate-700: #2c2c3e;
-  --color-slate-600: #3e3e54;
-  --color-slate-500: #606078;
-  --color-slate-400: #9090a8;
-  --color-slate-300: #b8b8cc;
-  --color-slate-200: #d8d8e8;
+  --color-text-primary: #f2ecdf;
+  --color-text-secondary: #a29a8a;
+  --color-text-muted: #8a8274;
 
-  /* --- Status Colors --- */
-  --color-success: #10b981;
-  --color-success-bg: rgba(16, 185, 129, 0.08);
-  --color-success-border: rgba(16, 185, 129, 0.18);
-  --color-warning: #f59e0b;
-  --color-warning-bg: rgba(245, 158, 11, 0.08);
-  --color-warning-border: rgba(245, 158, 11, 0.18);
-  --color-danger: #ef4444;
-  --color-danger-bg: rgba(239, 68, 68, 0.08);
-  --color-danger-border: rgba(239, 68, 68, 0.18);
+  --color-success: #5fb49c;
+  --color-warning: #e0913c;
+  --color-danger: #e2604a;
+
+  /* "White" is parchment, so text-white and bg-white/5 stay warm */
+  --color-white: #f7f1e5;
+
+  /* Brass, standing in for every purple/violet/indigo in the codebase */
+  --color-violet-50: #fcf6e8;
+  --color-violet-100: #f7e7c1;
+  --color-violet-200: #f2d38c;
+  --color-violet-300: #edc266;
+  --color-violet-400: #e2b04a;
+  --color-violet-500: #d19a32;
+  --color-violet-600: #b8862b;
+  --color-violet-700: #8f6820;
+  --color-violet-800: #6b4e1a;
+  --color-violet-900: #4a3614;
+  --color-violet-950: #2b200d;
+  --color-purple-300: #edc266;
+  --color-purple-400: #e2b04a;
+  --color-purple-500: #d19a32;
+  --color-indigo-300: #edc266;
+  --color-indigo-400: #e2b04a;
+  --color-indigo-500: #d19a32;
+  --color-indigo-600: #b8862b;
+
+  /* Warm stone, standing in for slate/zinc/gray */
+  --color-slate-50: #f2ecdf;
+  --color-slate-100: #e8e1d2;
+  --color-slate-200: #d6cebe;
+  --color-slate-300: #c2baa9;
+  --color-slate-400: #a29a8a;
+  --color-slate-500: #8a8274;
+  --color-slate-600: #4d483d;
+  --color-slate-700: #36322a;
+  --color-slate-800: #24211c;
+  --color-slate-900: #151310;
+  --color-slate-950: #0d0c0a;
+  --color-zinc-300: #c2baa9;
+  --color-zinc-400: #a29a8a;
+  --color-zinc-500: #8a8274;
+
+  /* Verdigris (success) */
+  --color-emerald-300: #9bd3c1;
+  --color-emerald-400: #6fc2a9;
+  --color-emerald-500: #5fb49c;
+  --color-emerald-600: #3f9179;
+
+  /* Vermilion (danger) */
+  --color-red-300: #f2a08f;
+  --color-red-400: #e87a62;
+  --color-red-500: #e2604a;
+  --color-red-600: #c0462f;
+
+  /* Copper (warning) */
+  --color-amber-300: #f0b979;
+  --color-amber-400: #e8a158;
+  --color-amber-500: #e0913c;
+
+  /* Steel (info) */
+  --color-blue-300: #b2cbe0;
+  --color-blue-400: #8db3d2;
+  --color-blue-500: #6e98bc;
+  --color-sky-400: #8db3d2;
+  --color-cyan-400: #8db3d2;
 }
 
 /* ================================================================
-   KEYFRAME ANIMATIONS
+   KEYFRAMES
    ================================================================ */
-
-@keyframes blob {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(30px, -50px) scale(1.1); }
-  66% { transform: translate(-20px, 20px) scale(0.9); }
-}
 
 @keyframes shimmer {
   0% { background-position: -200% center; }
   100% { background-position: 200% center; }
 }
-
 @keyframes fadeInUp {
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
 }
-
-@keyframes pulse-glow {
-  0%, 100% { opacity: 0.6; }
-  50% { opacity: 1; }
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes stamp {
+  0% { transform: scale(1.6) rotate(-14deg); opacity: 0; }
+  60% { transform: scale(0.94) rotate(-8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 1; }
 }
 
-.animate-blob { animation: blob 10s infinite ease-in-out; }
-.animation-delay-2000 { animation-delay: 2s; }
-.animation-delay-4000 { animation-delay: 4s; }
+/* Kept for compatibility with existing markup */
+.animate-blob { animation: none; }
 .animate-fade-in-up { animation: fadeInUp 0.5s ease forwards; }
 .animate-shimmer {
-  background: linear-gradient(
-    90deg,
-    rgba(255,255,255,0.03) 25%,
-    rgba(255,255,255,0.07) 50%,
-    rgba(255,255,255,0.03) 75%
-  );
+  background: linear-gradient(90deg, rgb(var(--line-rgb) / 0.03) 25%, rgb(var(--line-rgb) / 0.07) 50%, rgb(var(--line-rgb) / 0.03) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.8s infinite;
 }
 
-/* ================================================================
-   SCROLLBAR
-   ================================================================ */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(124, 58, 237, 0.3); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(124, 58, 237, 0.5); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
 
 /* ================================================================
-   BASE / RESET
+   BASE
    ================================================================ */
-*, *::before, *::after { box-sizing: border-box; }
+@layer base {
+
+
+::selection { background: rgb(var(--accent-rgb) / 0.3); color: var(--ink-1); }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgb(var(--line-rgb) / 0.12); border-radius: 8px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--accent-rgb) / 0.45); }
 
 body {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background-color: var(--color-background);
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  /* A faint ledger grid plus a warm lamp-glow from the top */
   background-image:
-    radial-gradient(ellipse 60% 50% at 10% -10%, rgba(124, 58, 237, 0.12), transparent),
-    radial-gradient(ellipse 50% 40% at 90% 110%, rgba(79, 70, 229, 0.08), transparent);
+    radial-gradient(ellipse 70% 45% at 50% -8%, rgb(var(--accent-rgb) / 0.08), transparent 70%),
+    linear-gradient(rgb(var(--line-rgb) / 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--line-rgb) / 0.022) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+  background-attachment: fixed;
   min-height: 100vh;
-  color: var(--color-text-primary);
+  color: var(--ink-1);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "ss01", "cv11";
 }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: "Space Grotesk", sans-serif;
+/* Serif for big headings; small headings stay in the sans for legibility. */
+h1, h2 {
+  font-family: var(--font-display);
+  font-variation-settings: "opsz" 72, "SOFT" 30;
+  letter-spacing: -0.015em;
+  line-height: 1.12;
+  font-weight: 500;
+}
+h3, h4, h5, h6 { letter-spacing: -0.01em; line-height: 1.3; }
+
+.font-display { font-family: var(--font-display); font-variation-settings: "opsz" 72, "SOFT" 30; }
+.font-mono { font-family: var(--font-mono); font-feature-settings: "zero" 1; }
+
+#root { min-height: 100vh; display: flex; flex-direction: column; }
+
+a { text-underline-offset: 3px; }
+
+:focus-visible { outline: 2px solid rgb(var(--accent-rgb) / 0.7); outline-offset: 2px; }
+}
+
+/* Everything below is in the components layer, so Tailwind utilities on the
+   same element always win (e.g. "panel sticky" really is sticky). Unlayered
+   rules would beat every utility. */
+@layer components {
+/* ================================================================
+   TYPOGRAPHY — use these classes across all pages
+     .t-page-title    page/route headings (serif)
+     .t-section-title section headings within a page
+     .t-card-title    card / widget headings
+     .t-body / .t-body-sm
+     .t-label         form labels, column headers (small caps)
+     .t-meta          timestamps, counts, fine print
+     .t-mono          amounts, addresses, hashes
+     .t-stat          big numbers (serif numerals)
+     .t-kicker        brass eyebrow above a heading
+   ================================================================ */
+
+.t-page-title {
+  font-family: var(--font-display);
+  font-variation-settings: "opsz" 96, "SOFT" 40;
+  font-size: 2.25rem;
+  font-weight: 450;
+  line-height: 1.08;
   letter-spacing: -0.025em;
-  line-height: 1.15;
+  color: var(--ink-1);
 }
 
-.font-display { font-family: "Space Grotesk", sans-serif; }
-.font-mono { font-family: "Roboto Mono", "JetBrains Mono", monospace; }
+.t-section-title {
+  font-family: var(--font-display);
+  font-variation-settings: "opsz" 36, "SOFT" 30;
+  font-size: 1.125rem;
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ink-1);
+}
 
-#root {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
+.t-card-title {
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  color: var(--ink-1);
+}
+
+.t-body { font-size: 0.9375rem; line-height: 1.65; color: var(--ink-3); }
+.t-body-sm { font-size: 0.8125rem; line-height: 1.6; color: var(--ink-3); }
+
+.t-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+.t-meta { font-size: 0.75rem; line-height: 1.45; color: var(--ink-4); }
+
+.t-mono {
+  font-family: var(--font-mono);
+  font-feature-settings: "zero" 1;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.t-stat {
+  font-family: var(--font-display);
+  font-variation-settings: "opsz" 120, "SOFT" 20;
+  font-size: 2.25rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--ink-1);
+  font-feature-settings: "lnum" 1, "tnum" 1;
+}
+
+.t-kicker {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.t-kicker::before { content: ""; width: 1.5rem; height: 1px; background: currentColor; opacity: 0.6; }
+
+/* Brass serif italics for emphasis inside headlines */
+.t-flourish {
+  font-style: italic;
+  font-variation-settings: "opsz" 144, "SOFT" 100;
+  color: var(--accent);
+}
+
+/* Legacy class names used around the app */
+.text-gradient, .text-gradient-primary {
+  color: var(--accent);
+  background: none;
+  -webkit-text-fill-color: currentColor;
 }
 
 /* ================================================================
-   DESIGN SYSTEM UTILITIES
+   SURFACES
    ================================================================ */
 
-/* Glass panels */
-.glass {
-  background: rgba(14, 14, 20, 0.65);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid var(--color-border);
-  box-shadow:
-    0 1px 0 0 rgba(255,255,255,0.04) inset,
-    0 8px 32px -8px rgba(0,0,0,0.5);
-}
-
-.glass-hover:hover {
-  border-color: var(--color-border-hover);
-  box-shadow:
-    0 1px 0 0 rgba(255,255,255,0.06) inset,
-    0 12px 40px -8px rgba(0,0,0,0.6);
-}
-
-/* Card base */
-.card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
+.panel, .card {
+  background:
+    linear-gradient(180deg, rgb(var(--line-rgb) / 0.025), transparent 40%),
+    var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: 1.5rem;
   position: relative;
-  overflow: hidden;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  box-shadow: 0 1px 0 rgb(var(--line-rgb) / 0.04) inset, 0 18px 40px -28px rgb(var(--shadow-rgb) / 0.8);
 }
 
-.card::before {
-  content: '';
+.glass {
+  background: rgb(21 19 16 / 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--line);
+}
+.glass-hover:hover { border-color: var(--line-strong); }
+
+.sg-divider { height: 1px; background: var(--line); border: none; margin: 1.5rem 0; }
+
+/* Perforated tear-line, like the stub of a ticket or cheque */
+.perforation {
+  position: relative;
+  height: 0;
+  border-top: 1.5px dashed rgb(var(--line-rgb) / 0.14);
+}
+.perforation::before, .perforation::after {
+  content: "";
   position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, transparent 60%);
-  pointer-events: none;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.perforation::before { left: -10px; clip-path: inset(0 0 0 50%); }
+.perforation::after { right: -10px; clip-path: inset(0 50% 0 0); }
+
+/* A wax-seal style stamp (verified, paid) */
+.seal-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.6rem;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
+  animation: stamp 0.45s cubic-bezier(.2,.9,.3,1.3) both;
+  opacity: 0.92;
 }
 
-/* Gradient text */
-.text-gradient {
-  background: linear-gradient(135deg, #a78bfa 0%, #818cf8 50%, #38bdf8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.text-gradient-primary {
-  background: linear-gradient(135deg, #c4b5fd 0%, #8b5cf6 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-/* Input base style */
 .input-base {
   width: 100%;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
   padding: 0.625rem 0.875rem;
-  color: var(--color-text-primary);
+  color: var(--ink-1);
   font-size: 0.875rem;
-  line-height: 1.5;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+.input-base::placeholder { color: var(--ink-4); }
+.input-base:focus { border-color: rgb(var(--accent-rgb) / 0.55); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.12); }
 
-.input-base::placeholder { color: var(--color-text-muted); }
-
-.input-base:focus {
-  border-color: rgba(124, 58, 237, 0.5);
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12);
-}
-
-/* Skeleton pulse */
 .skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--color-surface-2) 25%,
-    var(--color-surface-3) 50%,
-    var(--color-surface-2) 75%
-  );
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.8s infinite;
   border-radius: 8px;
 }
 
-/* Glow effects */
-.glow-primary {
-  box-shadow: 0 0 20px rgba(124, 58, 237, 0.25), 0 0 60px rgba(124, 58, 237, 0.1);
-}
-
-.glow-accent {
-  box-shadow: 0 0 20px rgba(6, 182, 212, 0.2);
-}
+.glow-primary { box-shadow: 0 10px 30px -12px rgb(var(--accent-rgb) / 0.55); }
+.glow-accent { box-shadow: 0 10px 30px -12px rgb(var(--ok-rgb) / 0.5); }
 
 /* ================================================================
-   TYPOGRAPHY SCALE — Use these classes consistently across ALL pages
-   ================================================================
-
-   Hierarchy (largest → smallest):
-     .t-page-title   → Page/route headings        (e.g. "Dashboard", "Explore Bounties")
-     .t-section-title→ Section headings within page (e.g. "Earnings History")
-     .t-card-title   → Card / widget headings
-     .t-body         → Primary body / description text
-     .t-body-sm      → Secondary body text, paragraph content
-     .t-label        → Form labels, column headers, metadata keys
-     .t-meta         → Timestamps, counts, tags, fine print
-     .t-mono         → Numbers, addresses, hashes
-*/
-
-/* Page-level headings */
-.t-page-title {
-  font-family: "Space Grotesk", sans-serif;
-  font-size: 1.75rem;       /* 28px */
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-  color: #f0f0f8;
-}
-
-/* Section headings inside a page */
-.t-section-title {
-  font-family: "Space Grotesk", sans-serif;
-  font-size: 1rem;          /* 16px */
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  color: #f0f0f8;
-}
-
-/* Card / widget headings */
-.t-card-title {
-  font-family: "Space Grotesk", sans-serif;
-  font-size: 0.9375rem;     /* 15px */
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  color: #f0f0f8;
-}
-
-/* Primary body text */
-.t-body {
-  font-size: 0.9375rem;     /* 15px */
-  font-weight: 400;
-  line-height: 1.65;
-  color: #9090a8;
-}
-
-/* Secondary / smaller body text */
-.t-body-sm {
-  font-size: 0.8125rem;     /* 13px */
-  font-weight: 400;
-  line-height: 1.6;
-  color: #9090a8;
-}
-
-/* Form labels, column headers */
-.t-label {
-  font-size: 0.6875rem;     /* 11px */
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #606078;
-}
-
-/* Fine print: timestamps, counts */
-.t-meta {
-  font-size: 0.75rem;       /* 12px */
-  font-weight: 400;
-  line-height: 1.4;
-  color: #606078;
-}
-
-/* Monospaced data: numbers, addresses */
-.t-mono {
-  font-family: "Roboto Mono", "JetBrains Mono", monospace;
-  font-size: 0.8125rem;     /* 13px */
-  font-weight: 500;
-  letter-spacing: 0;
-  color: #d8d8e8;
-}
-
-/* Large stat number */
-.t-stat {
-  font-family: "Space Grotesk", sans-serif;
-  font-size: 1.875rem;      /* 30px */
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  color: #f0f0f8;
-}
-
-/* ================================================================
-   SHARED PANEL STYLE — replaces ad-hoc bg-slate-900/50 patterns
+   LAYOUT
    ================================================================ */
 
-.panel {
-  background: #0e0e14;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 16px;
-  padding: 1.5rem;
-  position: relative;
-  overflow: hidden;
-}
+.page-wrapper { max-width: 80rem; margin: 0 auto; padding: 2.5rem 1rem 5rem; }
+@media (min-width: 640px) { .page-wrapper { padding-left: 1.5rem; padding-right: 1.5rem; } }
+@media (min-width: 1024px) { .page-wrapper { padding-left: 2rem; padding-right: 2rem; } }
 
-.panel::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, transparent 60%);
-  pointer-events: none;
-}
+.page-header { margin-bottom: 2.25rem; }
 
-/* A horizontal rule / divider consistent with the border system */
-.sg-divider {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.07);
-  border: none;
-  margin: 1.5rem 0;
-}
-
-/* Page wrapper — applies consistent top padding and max-width */
-.page-wrapper {
-  max-width: 80rem; /* 1280px */
-  margin: 0 auto;
-  padding: 2.5rem 1rem 5rem;
-}
-
-@media (min-width: 640px) {
-  .page-wrapper { padding-left: 1.5rem; padding-right: 1.5rem; }
-}
-
-@media (min-width: 1024px) {
-  .page-wrapper { padding-left: 2rem; padding-right: 2rem; }
-}
-
-/* Page header block: title + subtitle stacked */
-.page-header {
-  margin-bottom: 2rem;
-}
-
-/* Section header: title + optional action on same row */
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 1.25rem;
+.section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; }
 }

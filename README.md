@@ -1,194 +1,59 @@
-# OnChain.io - Web3 Open Source Platform (Turbo Monorepo)
+# SourceGuild
 
-**Release 0**: Discovery + Manual Bounties
+**Verifiable proof of open-source work in web3.**
 
-A decentralized platform for discovering web3 open source projects, claiming bounties, and earning crypto (USDC/USDT) for contributions.
+SourceGuild checks every merged pull request in the web3 projects it tracks, turns it into XP, and gives contributors a public, portable record: a profile, a leaderboard rank, a README badge, Merkle proofs anchored on Base, and an optional soulbound Guild Pass. Paid bounties, escrowed in USDC/USDT and settled on merge, are part of the same record.
 
-## Project Structure
+## How it works
+
+1. **Projects are onboarded by admins.** Import GitHub orgs or repos one at a time, in bulk, or from the Electric Capital crypto-ecosystems taxonomy. Nothing earns XP until a project is listed.
+2. **Contributors link a wallet and GitHub.** One check credits their merged PRs from the last two years in tracked repos. After that, webhooks (repos with the GitHub App) and polling (the rest) pick up new merges.
+3. **Every merge is verified:** default branch, merged by someone else, not a bot, not trivial, with daily and historical caps. Then it's scored and written to an append-only XP ledger.
+4. **Proofs are anchored.** On an admin-set interval, new contributions are batched into a Merkle tree and the root is written to `ContributionRegistry`. Anyone can check a contribution in the browser or against the contract.
+5. **Show it off:** profile pages (`/u/<login>`), a leaderboard, a README badge, social share cards, and a soulbound Guild Pass NFT whose tier follows XP.
+
+## Repository
 
 ```
-sourceguild/
-├── frontend/                # Next.js 16 application
-│   ├── app/                # Next.js App Router pages
-│   ├── components/         # React components
-│   ├── lib/                # Utilities & API client
-│   ├── jest.config.js      # Jest configuration
-│   └── package.json
-├── backend/                # NestJS API
-│   ├── src/
-│   │   ├── auth/          # Authentication module
-│   │   ├── companies/     # Companies module
-│   │   ├── bounties/      # Bounties module
-│   │   ├── submissions/   # Submissions module
-│   │   ├── payments/      # Payments module
-│   │   └── reputation/    # Reputation module
-│   ├── prisma/            # Database schema
-│   ├── test/              # E2E tests
-│   └── package.json
-├── contracts/              # Smart contracts
-│   ├── BountyEscrow.sol   # Escrow contract
-│   ├── test/              # Contract tests
-│   └── package.json
-├── package.json            # Root package (Turbo config)
-└── turbo.json             # Turbo pipeline config
+backend/     NestJS API, Prisma (PostgreSQL), background workers
+frontend/    React 19 + Vite, react-router, Reown AppKit / wagmi
+contracts/
+  onchainio-escrow/       BountyEscrow (Foundry)
+  sourceguild-identity/   ContributionRegistry, GuildPass, SponsorPool (Foundry)
+docs/        Setup and operations guides
 ```
 
-## Features
+## Getting started
 
-✅ GitHub OAuth + Wallet Connect (Reown AppKit)  
-✅ Repository Import from GitHub  
-✅ Bounty Discovery with Filters  
-✅ Claim/Submit Workflow  
-✅ USDC/USDT Payments via Smart Contract  
-✅ Reputation System (XP & Badges)
-
-## Installation
-
-### Prerequisites
-- Node.js 20+
-- PostgreSQL 14+
-- Redis 7+
-
-### Quick Start
+Prerequisites: Node (see `.nvmrc`), PostgreSQL, [Foundry](https://book.getfoundry.sh) for contracts.
 
 ```bash
-# Install all dependencies (monorepo)
 npm install
-
-# Setup Backend
-cd backend
-cp env.example .env
-# Edit .env with your values
-npm run prisma:generate
-npm run prisma:migrate
-
-# Setup Frontend
-cd ../frontend
-cp ../env.example .env.local
-# Edit .env.local
-
-# Run everything in development
-cd ..
-npm run dev
+cp backend/env.example backend/.env       # fill in DATABASE_URL, JWT_SECRET, GitHub settings…
+cp frontend/env.example frontend/.env
+npm run prisma:migrate -w backend
+npm run dev                               # frontend :3000, API :3001/api, docs :3001/api/docs
 ```
 
-This will start:
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:3001/api
-- API Docs: http://localhost:3001/api/docs
-
-## Development Commands
+### Tests
 
 ```bash
-# Run all apps in development
-npm run dev
-
-# Build all apps
-npm run build
-
-# Run all tests
-npm run test
-
-# Run tests in watch mode
-npm run test:watch
-
-# Lint all code
-npm run lint
-
-# Clean all builds
-npm run clean
+npm test -w backend
+cd contracts/sourceguild-identity && forge test
+cd contracts/onchainio-escrow && forge test
 ```
 
-## Testing
+## Guides
 
-### Run All Tests
-```bash
-npm test
-```
+| Guide | What's in it |
+| --- | --- |
+| [docs/plan-verifiable-contributions.md](docs/plan-verifiable-contributions.md) | The design and the phases it was built in |
+| [docs/onboarding-projects.md](docs/onboarding-projects.md) | Adding projects, seeding, verification rules, moderation |
+| [docs/proofs.md](docs/proofs.md) | Merkle proofs and ContributionRegistry |
+| [docs/guild-pass.md](docs/guild-pass.md) | The Guild Pass NFT, syncing and the sponsor pool |
+| [docs/github-app.md](docs/github-app.md) | GitHub App, webhooks, bounty auto-release |
+| [docs/deployment-checklist.md](docs/deployment-checklist.md) | Keys, contracts, env, first run, monitoring |
 
-### Frontend Tests
-```bash
-cd frontend
-npm test                 # Run all tests
-npm run test:watch       # Watch mode
-npm run test:coverage    # With coverage
-```
-
-### Backend Tests
-```bash
-cd backend
-npm test                 # Unit tests
-npm run test:e2e        # E2E/Integration tests
-npm run test:cov        # With coverage
-```
-
-### Smart Contract Tests
-```bash
-cd contracts
-npx hardhat test
-npx hardhat coverage
-```
-
-## Test Coverage
-
-### Frontend
-- ✅ AppKit Provider component
-- ✅ Navbar component (connected/disconnected states)
-- ✅ API client (all endpoints)
-
-### Backend
-- ✅ AuthService (GitHub OAuth, wallet verification)
-- ✅ CompaniesService (CRUD, filtering)
-- ✅ BountiesService (create, claim, unclaim, filters)
-- ✅ ReputationService (XP, levels, badges)
-- ✅ Bounties API (E2E integration tests)
-
-### Smart Contracts
-- ✅ BountyEscrow (lock, release, refund)
-
-## Environment Variables
-
-### Backend (.env)
-```
-DATABASE_URL=postgresql://...
-GITHUB_CLIENT_ID=your-client-id
-GITHUB_CLIENT_SECRET=your-client-secret
-JWT_SECRET=your-secret
-BASE_RPC_URL=https://mainnet.base.org
-DEPLOYER_PRIVATE_KEY=0x...
-USDC_CONTRACT_ADDRESS=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
-```
-
-### Frontend (.env.local)
-```
-NEXT_PUBLIC_API_URL=http://localhost:3001/api
-NEXT_PUBLIC_REOWN_PROJECT_ID=your-project-id
-NEXT_PUBLIC_CHAIN_ID=8453
-```
-
-## Deployment
-
-### Build for Production
-```bash
-npm run build
-```
-
-This builds all workspaces in the correct order.
-
-### Deploy Individual Apps
-- **Frontend**: Deploy to Vercel/Netlify
-- **Backend**: Deploy to Railway/Render/Cloud Run
-- **Contracts**: Deploy to Base using Hardhat
-
-## Tech Stack
-
-- **Monorepo**: Turborepo
-- **Frontend**: Next.js 16, React 19, Reown AppKit, TailwindCSS
-- **Backend**: NestJS, Prisma, PostgreSQL, Redis
-- **Blockchain**: Solidity, Hardhat, Ethers v6, Base Chain
-- **Testing**: Jest, React Testing Library, Supertest
-
-// fuser -k 3001/tcp : To kill zombie ports
 ## License
 
 MIT

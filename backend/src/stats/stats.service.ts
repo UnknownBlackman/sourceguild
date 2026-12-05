@@ -6,6 +6,36 @@ import { PaymentStatus, BountyStatus } from '@prisma/client';
 export class StatsService {
   constructor(private prisma: PrismaService) {}
 
+  private overviewCache: { at: number; value: Awaited<ReturnType<StatsService['loadOverview']>> } | null = null;
+
+  /** Public platform totals for the landing page (cached for a minute). */
+  async getOverview() {
+    if (this.overviewCache && Date.now() - this.overviewCache.at < 60_000) return this.overviewCache.value;
+    const value = await this.loadOverview();
+    this.overviewCache = { at: Date.now(), value };
+    return value;
+  }
+
+  private async loadOverview() {
+    const [projects, repos, contributions, contributors, xp, openBounties] = await Promise.all([
+      this.prisma.organization.count({ where: { listed: true } }),
+      this.prisma.repository.count({ where: { tracked: true, isActive: true, organization: { listed: true } } }),
+      this.prisma.contribution.count({ where: { status: 'VALID' } }),
+      this.prisma.contribution.groupBy({ by: ['userId'], where: { status: 'VALID' } }).then((r) => r.length),
+      this.prisma.xpEvent.aggregate({ _sum: { amount: true } }),
+      this.prisma.bounty.aggregate({ where: { status: 'OPEN' }, _count: { _all: true }, _sum: { amount: true } }),
+    ]);
+    return {
+      projects,
+      repos,
+      verifiedContributions: contributions,
+      contributors,
+      xpAwarded: Math.max(0, xp._sum.amount ?? 0),
+      openBounties: openBounties._count._all,
+      openBountyValue: Number(openBounties._sum.amount ?? 0),
+    };
+  }
+
   async getDashboardSummary(userId: string) {
     // Get user with reputation
     const user = await this.prisma.user.findUnique({

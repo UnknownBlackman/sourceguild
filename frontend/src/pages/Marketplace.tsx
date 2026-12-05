@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { Bounty, FilterType } from '../types';
-import { BountyCard } from '../components/BountyCard';
+import { BountyCard, formatAmount } from '../components/BountyCard';
 import { Button, SkeletonCard, EmptyState } from '../components/UIComponents';
 import api from '../services/api';
 
@@ -40,6 +40,15 @@ function transformBountyForUI(apiBounty: any): Bounty {
     updatedAt: apiBounty.updatedAt,
     protocolUrl: apiBounty.protocolUrl,
     githubIssueUrl: apiBounty.githubIssueUrl,
+    requirements: apiBounty.requirements,
+    // Escrow state: the detail page needs these to pay out, refund and extend.
+    expiresAt: apiBounty.expiresAt,
+    escrowTxHash: apiBounty.escrowTxHash,
+    escrowId: apiBounty.escrowId,
+    autoRelease: apiBounty.autoRelease,
+    kind: apiBounty.kind,
+    githubIssueNumber: apiBounty.githubIssueNumber,
+    durationDays: apiBounty.durationDays,
     protocol: apiBounty.repository?.organization?.name || 'Unknown',
     rewardAmount: apiBounty.amount?.toString() || '0',
     rewardToken: apiBounty.currency || 'USDC',
@@ -52,7 +61,7 @@ function transformBountyForUI(apiBounty: any): Bounty {
   };
 }
 
-const STATUS_OPTIONS = ['ALL', 'OPEN', 'COMPLETED', 'CANCELLED'] as const;
+const STATUS_OPTIONS = ['ALL', 'OPEN', 'COMPLETED', 'EXPIRED', 'CANCELLED'] as const;
 type StatusFilter = typeof STATUS_OPTIONS[number];
 
 export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPostBounty }) => {
@@ -93,8 +102,19 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showStatusDropdown]);
 
+  // Category tabs → bounty kinds. Older bounties without a kind fall back to tag matching.
+  const KINDS_FOR: Partial<Record<FilterType, string[]>> = {
+    [FilterType.DEV]: ['CODE'],
+    [FilterType.DESIGN]: ['DESIGN'],
+    [FilterType.CONTENT]: ['DOCS', 'CONTENT'],
+    [FilterType.AUDIT]: ['AUDIT'],
+  };
+
   const filteredBounties = bounties.filter((bounty) => {
-    const matchesFilter =
+    const kindMatch = bounty.kind && filter !== FilterType.ALL
+      ? KINDS_FOR[filter]?.includes(bounty.kind) ?? false
+      : null;
+    const matchesFilter = kindMatch ?? (
       filter === FilterType.ALL ||
       (filter === FilterType.DEV &&
         bounty.tags.some((t) => ['Frontend', 'Backend', 'Fullstack', 'Solidity', 'React', 'Integration', 'SDK'].includes(t))) ||
@@ -103,7 +123,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
       (filter === FilterType.CONTENT &&
         bounty.tags.some((t) => ['Content', 'Docs', 'Technical Writing'].includes(t))) ||
       (filter === FilterType.AUDIT &&
-        bounty.tags.some((t) => ['Audit', 'Security', 'Solidity'].includes(t)));
+        bounty.tags.some((t) => ['Audit', 'Security', 'Solidity'].includes(t))));
 
     const matchesSearch =
       searchQuery === '' ||
@@ -116,28 +136,51 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
     return matchesFilter && matchesSearch && matchesStatus;
   });
 
+  const openBounties = bounties.filter((b) => b.status === 'OPEN');
+  const openCount = openBounties.length;
+  const openTotal = openBounties.reduce((sum, b) => sum + Number(b.amount || 0), 0);
+
   return (
-    <div className="pb-24 min-h-screen" style={{ paddingTop: '5rem' }}>
+    <div className="pb-24 min-h-screen" style={{ paddingTop: '4.5rem' }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
         {/* ── Page Header ── */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4" style={{ marginBottom: '3rem' }}>
-          <div>
-            <h1 className="t-page-title">Explore Bounties</h1>
-            <p className="t-body mt-1.5">
-              {isLoading ? 'Loading…' : `${filteredBounties.length} ${filteredBounties.length === 1 ? 'bounty' : 'bounties'} available`}
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-8" style={{ marginBottom: '3rem' }}>
+          <div className="max-w-xl">
+            <span className="t-kicker mb-4">The board</span>
+            <h1 className="t-page-title" style={{ fontSize: 'clamp(2.4rem, 4vw, 3.4rem)' }}>
+              Open <span className="t-flourish">bounties</span>
+            </h1>
+            <p className="t-body mt-3">
+              Real tasks from real projects. Paid bounties are locked in escrow on-chain, so the reward is there when the work is.
             </p>
           </div>
-          <Button variant="primary" onClick={onPostBounty} size="sm">
-            + Post a Bounty
-          </Button>
+          <div className="flex flex-wrap items-stretch gap-3">
+            {/* Ledger summary: computed from what's actually listed */}
+            <div className="flex rounded-[12px] border border-white/[0.08] bg-[var(--surface)] divide-x divide-white/[0.08]">
+              <div className="px-5 py-3">
+                <p className="t-label">Open</p>
+                <p className="font-mono text-xl font-semibold text-white mt-1">{isLoading ? '—' : openCount}</p>
+              </div>
+              <div className="px-5 py-3">
+                <p className="t-label">On the board</p>
+                <p className="font-mono text-xl font-semibold text-white mt-1">
+                  {isLoading ? '—' : formatAmount(openTotal)}
+                  <span className="ml-1.5 text-[11px] tracking-wider text-[var(--accent)]">USD</span>
+                </p>
+              </div>
+            </div>
+            <Button variant="primary" onClick={onPostBounty} className="self-center">
+              Post a bounty
+            </Button>
+          </div>
         </div>
 
         {/* ── Error notice ── */}
         {error && (
           <div
             className="mb-6 px-4 py-3 rounded-xl text-amber-400 text-sm flex items-center gap-2"
-            style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.15)' }}
+            style={{ background: 'rgb(var(--warn-rgb) / 0.08)', border: '1px solid rgb(var(--warn-rgb) / 0.15)' }}
           >
             <span>{error}</span>
           </div>
@@ -145,11 +188,11 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
 
         {/* ── Sticky Filter Bar ── */}
         <div
-          className="sticky top-14 z-30 py-3.5 -mx-4 px-4 mb-10"
+          className="sticky top-16 z-30 py-3.5 -mx-4 px-4 mb-10"
           style={{
-            background: 'rgba(6,6,10,0.85)',
+            background: 'rgba(13,12,10,0.85)',
             backdropFilter: 'blur(20px)',
-            borderBottom: '1px solid rgba(255,255,255,0.06)',
+            borderBottom: '1px solid rgb(var(--line-rgb) / 0.06)',
           }}
         >
           <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">
@@ -162,16 +205,16 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
                 placeholder="Search bounties, protocols, skills..."
                 className="w-full text-sm text-slate-200 pl-9 pr-8 py-2 rounded-xl outline-none transition-all"
                 style={{
-                  background: 'rgba(14,14,20,0.9)',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  color: '#e2e8f0',
+                  background: 'rgba(21,19,16,0.9)',
+                  border: '1px solid rgb(var(--line-rgb) / 0.08)',
+                  color: 'var(--ink-2)',
                 }}
                 onFocus={(e) => {
-                  e.currentTarget.style.borderColor = 'rgba(124,58,237,0.4)';
-                  e.currentTarget.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.08)';
+                  e.currentTarget.style.borderColor = 'rgb(var(--accent-rgb) / 0.4)';
+                  e.currentTarget.style.boxShadow = '0 0 0 3px rgb(var(--accent-rgb) / 0.08)';
                 }}
                 onBlur={(e) => {
-                  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
+                  e.currentTarget.style.borderColor = 'rgb(var(--line-rgb) / 0.08)';
                   e.currentTarget.style.boxShadow = 'none';
                 }}
                 value={searchQuery}
@@ -188,29 +231,27 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
             </div>
 
             {/* Category Filters + Status */}
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-hide">
+            <div className="flex items-center gap-2 min-w-0 max-w-full">
+              <div className="flex items-center gap-0.5 overflow-x-auto min-w-0 p-1 rounded-[11px] border border-white/[0.08] bg-[var(--surface)] scrollbar-hide">
                 {Object.values(FilterType).map((type) => (
                   <button
                     key={type}
                     onClick={() => setFilter(type)}
-                    className="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150"
+                    className="whitespace-nowrap px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-all duration-150"
                     style={{
-                      background: filter === type ? 'rgba(124,58,237,0.15)' : 'transparent',
-                      border: filter === type
-                        ? '1px solid rgba(124,58,237,0.3)'
-                        : '1px solid transparent',
-                      color: filter === type ? '#a78bfa' : '#9090a8',
+                      background: filter === type ? 'rgb(var(--accent-rgb) / 0.13)' : 'transparent',
+                      border: '1px solid transparent',
+                      color: filter === type ? 'var(--accent-hi)' : 'var(--ink-3)',
                     }}
                     onMouseEnter={(e) => {
                       if (filter !== type) {
-                        (e.currentTarget as HTMLElement).style.color = '#d4d4d8';
-                        (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)';
+                        (e.currentTarget as HTMLElement).style.color = 'var(--ink-2)';
+                        (e.currentTarget as HTMLElement).style.background = 'rgb(var(--line-rgb) / 0.04)';
                       }
                     }}
                     onMouseLeave={(e) => {
                       if (filter !== type) {
-                        (e.currentTarget as HTMLElement).style.color = '#9090a8';
+                        (e.currentTarget as HTMLElement).style.color = 'var(--ink-3)';
                         (e.currentTarget as HTMLElement).style.background = 'transparent';
                       }
                     }}
@@ -227,12 +268,12 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
                   className="p-2 rounded-lg transition-all duration-150"
                   style={{
                     background: showStatusDropdown || statusFilter !== 'ALL'
-                      ? 'rgba(124,58,237,0.15)'
+                      ? 'rgb(var(--accent-rgb) / 0.15)'
                       : 'transparent',
                     border: showStatusDropdown || statusFilter !== 'ALL'
-                      ? '1px solid rgba(124,58,237,0.3)'
-                      : '1px solid rgba(255,255,255,0.08)',
-                    color: showStatusDropdown || statusFilter !== 'ALL' ? '#a78bfa' : '#9090a8',
+                      ? '1px solid rgb(var(--accent-rgb) / 0.3)'
+                      : '1px solid rgb(var(--line-rgb) / 0.08)',
+                    color: showStatusDropdown || statusFilter !== 'ALL' ? 'var(--accent-hi)' : 'var(--ink-3)',
                   }}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -242,15 +283,15 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
                   <div
                     className="absolute right-0 mt-2 w-44 rounded-xl overflow-hidden z-50"
                     style={{
-                      background: 'rgba(14,14,20,0.98)',
+                      background: 'rgba(21,19,16,0.98)',
                       backdropFilter: 'blur(20px)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      boxShadow: '0 16px 48px -8px rgba(0,0,0,0.8)',
+                      border: '1px solid rgb(var(--line-rgb) / 0.1)',
+                      boxShadow: '0 16px 48px -8px rgb(var(--shadow-rgb) / 0.8)',
                     }}
                   >
                     <div
                       className="px-3 py-2 text-[10px] font-semibold text-slate-600 uppercase tracking-widest"
-                      style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+                      style={{ borderBottom: '1px solid rgb(var(--line-rgb) / 0.06)' }}
                     >
                       Filter by Status
                     </div>
@@ -260,19 +301,19 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
                         onClick={() => { setStatusFilter(status); setShowStatusDropdown(false); }}
                         className="w-full text-left px-3 py-2.5 text-sm transition-colors"
                         style={{
-                          color: statusFilter === status ? '#a78bfa' : '#9090a8',
-                          background: statusFilter === status ? 'rgba(124,58,237,0.1)' : 'transparent',
+                          color: statusFilter === status ? 'var(--accent-hi)' : 'var(--ink-3)',
+                          background: statusFilter === status ? 'rgb(var(--accent-rgb) / 0.1)' : 'transparent',
                         }}
                         onMouseEnter={(e) => {
                           if (statusFilter !== status) {
-                            (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)';
-                            (e.currentTarget as HTMLElement).style.color = '#d4d4d8';
+                            (e.currentTarget as HTMLElement).style.background = 'rgb(var(--line-rgb) / 0.04)';
+                            (e.currentTarget as HTMLElement).style.color = 'var(--ink-2)';
                           }
                         }}
                         onMouseLeave={(e) => {
                           if (statusFilter !== status) {
                             (e.currentTarget as HTMLElement).style.background = 'transparent';
-                            (e.currentTarget as HTMLElement).style.color = '#9090a8';
+                            (e.currentTarget as HTMLElement).style.color = 'var(--ink-3)';
                           }
                         }}
                       >
@@ -305,7 +346,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ onSelectBounty, onPost
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
           >
             {filteredBounties.map((bounty) => (
-              <MotionDiv key={bounty.id} variants={fadeUpChild}>
+              <MotionDiv key={bounty.id} variants={fadeUpChild} className="h-full [&>*]:h-full">
                 <BountyCard bounty={bounty} onClick={onSelectBounty} />
               </MotionDiv>
             ))}
