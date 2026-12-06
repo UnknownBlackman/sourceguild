@@ -1,8 +1,8 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Clock, Users, ArrowRight } from 'lucide-react';
-import { Bounty } from '../types';
-import { Badge } from './UIComponents';
+import { Clock, GitMerge, Sprout, Users } from 'lucide-react';
+import { Bounty, KIND_LABEL } from '../types';
+import { Monogram } from './UIComponents';
 
 const MotionDiv = motion.div as any;
 
@@ -11,130 +11,103 @@ interface BountyCardProps {
   onClick: (bounty: Bounty) => void;
 }
 
-function getDifficultyBadgeType(difficulty: string): 'purple' | 'warning' | 'blue' | 'red' {
+/** 1–3 pips, so difficulty reads at a glance without another coloured badge. */
+function difficultyLevel(difficulty?: string): { level: number; label: string } {
   const d = (difficulty || '').toUpperCase();
-  if (d === 'EASY' || d === 'BEGINNER') return 'blue';
-  if (d === 'HARD' || d === 'EXPERT' || d === 'ADVANCED') return 'red';
-  return 'purple';
+  if (d === 'EASY' || d === 'BEGINNER') return { level: 1, label: 'Easy' };
+  if (d === 'HARD' || d === 'EXPERT' || d === 'ADVANCED') return { level: 3, label: 'Hard' };
+  return { level: 2, label: 'Medium' };
 }
 
+export const formatAmount = (value: string | number) =>
+  Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
 export const BountyCard: React.FC<BountyCardProps> = ({ bounty, onClick }) => {
-  const protocol = bounty.protocol || bounty.repository?.organization?.name || 'Unknown';
-  const rewardAmount = bounty.rewardAmount || bounty.amount?.toString() || '0';
-  const rewardToken = bounty.rewardToken || bounty.currency || 'USDC';
-  const difficulty = bounty.difficulty || 'Intermediate';
-  const daysLeft = bounty.daysLeft ?? 7;
+  const protocol = bounty.protocol || bounty.repository?.organization?.name || 'Independent';
+  const reward = bounty.rewardAmount || bounty.amount?.toString() || '0';
+  const token = bounty.rewardToken || bounty.currency || 'USDC';
+  const { level, label } = difficultyLevel(bounty.difficulty);
+  const daysLeft = bounty.daysLeft ?? 0;
   const applicants = bounty.applicants ?? 0;
-
-  // Protocol avatar letter
-  const avatarLetter = protocol.charAt(0).toUpperCase();
-
-  // Generate a stable hue from the protocol name for the avatar gradient
-  const hue = protocol.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % 360;
 
   return (
     <MotionDiv
       layoutId={`bounty-${bounty.id}`}
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -3 }}
-      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-      className="group relative rounded-2xl border border-white/8 bg-[#0e0e14] cursor-pointer overflow-hidden"
-      style={{
-        boxShadow: '0 1px 0 0 rgba(255,255,255,0.04) inset, 0 4px 20px -8px rgba(0,0,0,0.5)',
-        transition: 'border-color 0.2s, box-shadow 0.2s, transform 0.2s',
-      }}
+      whileHover={{ y: -4 }}
+      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
       onClick={() => onClick(bounty)}
-      onMouseEnter={(e: any) => {
-        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)';
-        e.currentTarget.style.boxShadow =
-          '0 1px 0 0 rgba(255,255,255,0.04) inset, 0 12px 40px -8px rgba(124,58,237,0.15), 0 4px 20px -8px rgba(0,0,0,0.5)';
-      }}
-      onMouseLeave={(e: any) => {
-        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
-        e.currentTarget.style.boxShadow =
-          '0 1px 0 0 rgba(255,255,255,0.04) inset, 0 4px 20px -8px rgba(0,0,0,0.5)';
-      }}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e: React.KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && onClick(bounty)}
+      className="group relative flex flex-col rounded-[14px] cursor-pointer border border-white/[0.08] hover:border-[var(--accent)]/35 transition-[border-color,box-shadow] duration-300 shadow-[0_20px_40px_-30px_rgb(0_0_0_/_0.9)] hover:shadow-[0_28px_50px_-28px_rgb(0_0_0_/_0.95),0_0_0_1px_rgb(var(--accent-rgb)_/_0.08)]"
+      style={{ background: 'linear-gradient(180deg, rgb(var(--line-rgb) / 0.03), transparent 50%), var(--surface)' }}
     >
-      {/* Top gradient shimmer on hover */}
-      <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-      {/* Subtle card inner gradient */}
-      <div className="absolute inset-0 bg-gradient-to-br from-white/[0.025] to-transparent pointer-events-none" />
-
-      <div className="relative z-10 p-5">
-        {/* Header row */}
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex items-center gap-3">
-            {/* Protocol avatar */}
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold text-white flex-shrink-0 border border-white/10"
-              style={{
-                background: `linear-gradient(135deg, hsl(${hue}, 60%, 25%) 0%, hsl(${hue + 40}, 50%, 15%) 100%)`,
-              }}
-            >
-              {avatarLetter}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-0.5 truncate">
-                {protocol}
-              </p>
-              <h3 className="text-sm font-semibold text-slate-100 leading-snug line-clamp-2 group-hover:text-white transition-colors">
-                {bounty.title}
-              </h3>
-            </div>
+      {/* Notice body */}
+      <div className="p-5 pb-4 flex-1">
+        <div className="flex items-center gap-3 mb-4">
+          <Monogram name={protocol} size={34} logo={bounty.repository?.organization?.logo} />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-medium text-slate-300 truncate">{protocol}</p>
+            <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-slate-500 mt-0.5">
+              {bounty.kind ? KIND_LABEL[bounty.kind] : 'Bounty'}
+              {bounty.githubIssueNumber ? ` · #${bounty.githubIssueNumber}` : ''}
+            </p>
           </div>
-          <Badge type={getDifficultyBadgeType(difficulty)}>{difficulty}</Badge>
         </div>
 
-        {/* Description */}
-        <p className="text-slate-500 text-xs leading-relaxed line-clamp-2 mb-4">
-          {bounty.description}
-        </p>
+        <h3
+          className="font-display text-[1.22rem] leading-[1.25] text-white mb-2.5 line-clamp-2 group-hover:text-[var(--accent-hi)] transition-colors"
+          style={{ fontVariationSettings: '"opsz" 36, "SOFT" 40', fontWeight: 500 }}
+        >
+          {bounty.title}
+        </h3>
+        <p className="text-[13px] leading-relaxed text-slate-400 line-clamp-2">{bounty.description}</p>
 
-        {/* Tags */}
-        {bounty.tags && bounty.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-4">
-            {bounty.tags.slice(0, 4).map((tag) => (
-              <span
-                key={tag}
-                className="text-[10px] text-slate-500 bg-white/4 border border-white/6 px-2 py-0.5 rounded-md"
-              >
-                {tag}
-              </span>
-            ))}
-            {bounty.tags.length > 4 && (
-              <span className="text-[10px] text-slate-600 px-2 py-0.5">
-                +{bounty.tags.length - 4}
+        {(bounty.autoRelease || bounty.isGoodFirst || bounty.tags?.length > 0) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-4">
+            {bounty.autoRelease && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                <GitMerge className="w-3 h-3" /> Pays on merge
               </span>
             )}
+            {bounty.isGoodFirst && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-300">
+                <Sprout className="w-3 h-3" /> Good first issue
+              </span>
+            )}
+            {bounty.tags?.slice(0, 3).map((tag) => (
+              <span key={tag} className="font-mono text-[10.5px] text-slate-500">#{tag.toLowerCase().replace(/\s+/g, '-')}</span>
+            ))}
           </div>
         )}
+      </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between pt-3.5 border-t border-white/6">
-          {/* Reward */}
-          <div className="flex items-baseline gap-1">
-            <span className="text-base font-bold text-white font-mono tracking-tight">
-              ${rewardAmount}
-            </span>
-            <span className="text-xs text-slate-500 font-medium">{rewardToken}</span>
+      {/* Tear-off reward stub */}
+      <div className="perforation mx-0" />
+      <div className="px-5 py-4 flex items-end justify-between gap-4 rounded-b-[14px] transition-colors duration-300 group-hover:bg-[var(--accent)]/[0.035]">
+        <div>
+          <p className="t-label mb-1">Reward</p>
+          <p className="font-mono leading-none">
+            <span className="text-[1.45rem] font-semibold text-white tracking-tight">{formatAmount(reward)}</span>
+            <span className="ml-1.5 text-[11px] font-semibold tracking-wider text-[var(--accent)]">{token}</span>
+          </p>
+        </div>
+        <div className="text-right">
+          <div className="flex items-center justify-end gap-1 mb-2" title={`Difficulty: ${label}`}>
+            {[1, 2, 3].map((i) => (
+              <span
+                key={i}
+                className="w-[7px] h-[7px] rotate-45 rounded-[1px]"
+                style={{ background: i <= level ? 'var(--accent)' : 'rgb(var(--line-rgb) / 0.14)' }}
+              />
+            ))}
+            <span className="ml-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-500">{label}</span>
           </div>
-
-          {/* Meta + CTA */}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-3 text-[11px] text-slate-600">
-              <span className="flex items-center gap-1">
-                <Clock className="w-3 h-3" />
-                {daysLeft}d
-              </span>
-              <span className="flex items-center gap-1">
-                <Users className="w-3 h-3" />
-                {applicants}
-              </span>
-            </div>
-            <div className="w-6 h-6 rounded-full bg-white/4 border border-white/8 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 group-hover:border-primary/30 group-hover:bg-primary/10">
-              <ArrowRight className="w-3 h-3 text-primary" />
-            </div>
+          <div className="flex items-center justify-end gap-3 font-mono text-[11px] text-slate-500">
+            <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{daysLeft}d</span>
+            <span className="flex items-center gap-1"><Users className="w-3 h-3" />{applicants}</span>
           </div>
         </div>
       </div>

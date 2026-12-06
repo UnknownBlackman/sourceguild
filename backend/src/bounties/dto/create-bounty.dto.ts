@@ -1,6 +1,6 @@
-import { IsString, IsNumber, IsOptional, IsArray, IsEnum, IsBoolean, Min } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsArray, IsEnum, IsBoolean, Min, IsInt } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Currency, Difficulty } from '@prisma/client';
+import { BountyKind, Currency, Difficulty } from '@prisma/client';
 
 export class CreateBountyDto {
   @ApiPropertyOptional({ description: 'Repository ID (optional, uses default if not provided)' })
@@ -54,15 +54,16 @@ export class CreateBountyDto {
   @IsOptional()
   isGoodFirst?: boolean;
 
-  @ApiPropertyOptional({ description: 'GitHub issue ID' })
-  @IsNumber()
+  @ApiPropertyOptional({ enum: BountyKind, default: BountyKind.CODE })
+  @IsEnum(BountyKind)
   @IsOptional()
-  githubIssueId?: number;
+  kind?: BountyKind;
 
-  @ApiPropertyOptional({ description: 'GitHub issue URL' })
-  @IsString()
+  @ApiPropertyOptional({ description: 'Issue number on the (GitHub-connected) repository; id and URL are looked up server-side' })
+  @IsInt()
+  @Min(1)
   @IsOptional()
-  githubIssueUrl?: string;
+  githubIssueNumber?: number;
 
   @ApiPropertyOptional({ description: 'Protocol/Repository URL' })
   @IsString()

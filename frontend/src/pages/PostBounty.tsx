@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Upload, Calendar, Tag, Layers,
@@ -7,7 +7,8 @@ import {
 import { Button } from '../components/UIComponents';
 import { useWallet, wagmiConfig } from '../contexts/WalletContext';
 import api from '../services/api';
-import { approveAndLockFunds } from '../services/escrow';
+import { approveAndLockFunds, type Currency } from '../services/escrow';
+import { KIND_LABEL, type BountyKind } from '../types';
 
 const MotionDiv = motion.div as any;
 
@@ -27,7 +28,7 @@ const DEFAULT_REPOSITORY_ID = 'demo-repo-id';
 
 // Shared input/select style
 const fieldCls =
-  'w-full bg-[#13131a] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
+  'w-full bg-[var(--surface-2)] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
   'placeholder-slate-600 outline-none transition-all appearance-none ' +
   'focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/12 disabled:opacity-40';
 
@@ -40,7 +41,7 @@ const FormField: React.FC<{
 }> = ({ label, hint, children, required }) => (
   <div className="space-y-1.5">
     <label className="t-label">
-      {label}{required && <span style={{ color: '#7c3aed', marginLeft: 3 }}>*</span>}
+      {label}{required && <span style={{ color: 'var(--accent)', marginLeft: 3 }}>*</span>}
     </label>
     {children}
     {hint && <p className="t-meta">{hint}</p>}
@@ -51,6 +52,35 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
   const { user, connectWallet, isAuthenticated, authenticate } = useWallet();
   const [submitStep, setSubmitStep] = useState<SubmitStep>('idle');
   const [error, setError] = useState<string | null>(null);
+
+  // Repos with the SourceGuild GitHub App installed: merges there can trigger payouts.
+  const [repos, setRepos] = useState<{ id: string; fullName: string }[]>([]);
+  const [repositoryId, setRepositoryId] = useState(DEFAULT_REPOSITORY_ID);
+  const [autoRelease, setAutoRelease] = useState(true);
+  useEffect(() => {
+    api.github.repositories().then((r) => setRepos(r.data)).catch(() => setRepos([]));
+  }, []);
+  const [kind, setKind] = useState<BountyKind>('CODE');
+  // Code and docs are pull requests; other work is reviewed from a link, so it isn't tied to a repo.
+  const usesRepo = kind === 'CODE' || kind === 'DOCS';
+  const isGitHubRepo = usesRepo && repositoryId !== DEFAULT_REPOSITORY_ID;
+
+  const [issues, setIssues] = useState<{ number: number; title: string; body: string | null; hasBounty: boolean }[] | null>([]);
+  const [issueNumber, setIssueNumber] = useState<number | null>(null);
+  useEffect(() => {
+    setIssueNumber(null);
+    if (!isGitHubRepo) { setIssues([]); return; }
+    setIssues(null);
+    api.github.issues(repositoryId).then((r) => setIssues(r.data)).catch(() => setIssues([]));
+  }, [repositoryId, isGitHubRepo]);
+
+  const pickIssue = (n: number | null) => {
+    setIssueNumber(n);
+    const issue = issues?.find((i) => i.number === n);
+    if (issue) {
+      setFormData((f) => ({ ...f, title: issue.title, description: issue.body?.trim() || issue.title }));
+    }
+  };
 
   const [formData, setFormData] = useState({
     title: '',
@@ -95,7 +125,9 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       };
 
       const createResponse = await api.bounties.create({
-        repositoryId: DEFAULT_REPOSITORY_ID,
+        repositoryId: isGitHubRepo ? repositoryId : DEFAULT_REPOSITORY_ID,
+        kind,
+        githubIssueNumber: isGitHubRepo && issueNumber ? issueNumber : undefined,
         title: formData.title,
         description: formData.description,
         requirements: formData.requirements.split('\n').map(r => r.trim()).filter(Boolean),
@@ -110,18 +142,20 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       bountyId = createResponse.data.id;
 
       if (amount > 0) {
+        let lockHash: `0x${string}`;
         try {
-          const { lockHash } = await approveAndLockFunds(
-            wagmiConfig, amount, bountyId!,
+          ({ lockHash } = await approveAndLockFunds(
+            wagmiConfig, amount, formData.rewardToken as Currency, bountyId!,
             parseInt(formData.duration) || 7,
+            // Auto-release needs a GitHub-connected repo so merges can be verified.
+            isGitHubRepo && autoRelease,
             () => setSubmitStep('approving'),
             () => {},
             () => setSubmitStep('locking'),
             () => {},
-          );
-          setSubmitStep('updating');
-          await api.bounties.updateEscrow(bountyId!, lockHash);
+          ));
         } catch (escrowErr: any) {
+          // Nothing was locked on-chain, so it's safe to roll the bounty back.
           if (bountyId) {
             try { await api.bounties.delete(bountyId); } catch {}
           }
@@ -129,6 +163,25 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
             escrowErr.message?.includes('User rejected') || escrowErr.message?.includes('denied')
               ? 'Transaction cancelled. Please try again.'
               : 'Failed to lock funds in escrow. Please try again.'
+          );
+        }
+
+        // Funds are locked now: never delete the bounty from here on. The backend verifies the
+        // escrow on-chain, so retry a few times in case its RPC node is a block behind.
+        setSubmitStep('updating');
+        let recorded = false;
+        for (let attempt = 0; attempt < 4 && !recorded; attempt++) {
+          try {
+            await api.bounties.updateEscrow(bountyId!, lockHash);
+            recorded = true;
+          } catch {
+            await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
+          }
+        }
+        if (!recorded) {
+          throw new Error(
+            `Funds were locked (tx ${lockHash}) but the server could not confirm it yet. ` +
+            'Do not post again — contact support with this transaction hash.'
           );
         }
       }
@@ -157,7 +210,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
           style={{ padding: '3rem 2rem' }}
         >
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6"
-            style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)' }}>
+            style={{ background: 'rgb(var(--ok-rgb) / 0.1)', border: '1px solid rgb(var(--ok-rgb) / 0.2)' }}>
             <CheckCircle2 className="w-8 h-8 text-emerald-400" />
           </div>
           <h2 className="t-page-title mb-3">Bounty Posted!</h2>
@@ -186,7 +239,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
       <button
         onClick={onBack}
         className="inline-flex items-center gap-2 mb-10 transition-colors hover:text-slate-200"
-        style={{ color: '#606078', fontSize: '0.8125rem' }}
+        style={{ color: 'var(--ink-4)', fontSize: '0.8125rem' }}
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Marketplace
@@ -207,10 +260,10 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
         {/* Notices */}
         {!user.isConnected && (
           <div className="mb-6 p-4 rounded-xl flex items-start gap-3"
-            style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}>
+            style={{ background: 'rgb(var(--accent-rgb) / 0.08)', border: '1px solid rgb(var(--accent-rgb) / 0.18)' }}>
             <AlertCircle className="w-4 h-4 text-violet-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>Wallet Connection Required</p>
+              <p className="t-body-sm font-semibold" style={{ color: 'var(--ink-1)' }}>Wallet Connection Required</p>
               <p className="t-body-sm mt-0.5">
                 You need to connect your wallet to post a bounty. You can fill out the form now.
               </p>
@@ -220,10 +273,10 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
 
         {error && (
           <div className="mb-6 p-4 rounded-xl flex items-start gap-3"
-            style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.18)' }}>
+            style={{ background: 'rgb(var(--danger-rgb) / 0.08)', border: '1px solid rgb(var(--danger-rgb) / 0.18)' }}>
             <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="t-body-sm font-semibold" style={{ color: '#f0f0f8' }}>Error</p>
+              <p className="t-body-sm font-semibold" style={{ color: 'var(--ink-1)' }}>Error</p>
               <p className="t-body-sm mt-0.5">{error}</p>
             </div>
           </div>
@@ -231,13 +284,85 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
 
         {isSubmitting && (
           <div className="mb-6 p-4 rounded-xl flex items-center gap-3"
-            style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}>
+            style={{ background: 'rgb(var(--accent-rgb) / 0.08)', border: '1px solid rgb(var(--accent-rgb) / 0.18)' }}>
             <Loader2 className="w-4 h-4 text-violet-400 animate-spin flex-shrink-0" />
-            <span className="t-body-sm" style={{ color: '#f0f0f8' }}>{getStepMessage()}</span>
+            <span className="t-body-sm" style={{ color: 'var(--ink-1)' }}>{getStepMessage()}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-8">
+
+          {/* Section: Type of work + repository */}
+          <section>
+            <h2 className="t-section-title mb-5">Type of work</h2>
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(KIND_LABEL) as BountyKind[]).map((k) => (
+                  <button key={k} type="button" disabled={isSubmitting}
+                    onClick={() => setKind(k)}
+                    className={[
+                      'px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors',
+                      kind === k ? 'text-white bg-violet-500/15 border-violet-500/40' : 'text-slate-400 border-white/10 hover:text-slate-200',
+                    ].join(' ')}>
+                    {KIND_LABEL[k]}
+                  </button>
+                ))}
+              </div>
+              <p className="t-meta">
+                {usesRepo
+                  ? 'Contributors submit a pull request. On a GitHub-connected repo, merging it verifies the work.'
+                  : 'Contributors submit a link to their work (Figma, docs page, article, report…) and you review it before paying.'}
+              </p>
+
+              {usesRepo && (<>
+              <FormField
+                label="GitHub repository"
+                hint={repos.length
+                  ? 'Only repositories with the SourceGuild GitHub App installed are listed. You need write access to the one you pick.'
+                  : 'Install the SourceGuild GitHub App on a repository to have merged PRs verified and paid automatically.'}
+              >
+                <select value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}
+                  disabled={isSubmitting} className={fieldCls}>
+                  <option value={DEFAULT_REPOSITORY_ID}>Not linked to a repository</option>
+                  {repos.map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
+                </select>
+              </FormField>
+
+              {isGitHubRepo && (
+                <FormField label="From an issue (optional)"
+                  hint={issues === null ? 'Loading open issues…' : 'Picking an issue fills in the title and description, and the bounty is announced on the issue once funded.'}>
+                  <select value={issueNumber ?? ''} disabled={isSubmitting || !issues}
+                    onChange={(e) => pickIssue(e.target.value ? Number(e.target.value) : null)} className={fieldCls}>
+                    <option value="">No issue</option>
+                    {(issues ?? []).map((i) => (
+                      <option key={i.number} value={i.number} disabled={i.hasBounty}>
+                        #{i.number} {i.title}{i.hasBounty ? ' (already has a bounty)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              )}
+
+              {isGitHubRepo && (
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" checked={autoRelease} disabled={isSubmitting}
+                    onChange={(e) => setAutoRelease(e.target.checked)}
+                    className="mt-1 accent-violet-500" />
+                  <span>
+                    <span className="t-body-sm block" style={{ color: 'var(--ink-1)' }}>Pay automatically when the PR is merged</span>
+                    <span className="t-meta block mt-0.5">
+                      Merging the contributor's PR into the default branch counts as your approval. The payout is queued and
+                      released 24 hours later; you can cancel within that window, which sends the case to an arbiter.
+                      This is recorded in the escrow contract when you fund the bounty.
+                    </span>
+                  </span>
+                </label>
+              )}
+              </>)}
+            </div>
+          </section>
+
+          <hr className="sg-divider" />
 
           {/* Section: Bounty Details */}
           <section>
@@ -301,7 +426,7 @@ export const PostBounty: React.FC<PostBountyProps> = ({ onBack, onSuccess }) => 
                     <div className="absolute right-2 top-1/2 -translate-y-1/2">
                       <select name="rewardToken" value={formData.rewardToken} onChange={handleChange}
                         disabled={isSubmitting}
-                        className="bg-[#1a1a24] border border-white/10 text-slate-300 text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer disabled:opacity-40">
+                        className="bg-[var(--surface-3)] border border-white/10 text-slate-300 text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer disabled:opacity-40">
                         <option value="USDC">USDC</option>
                       </select>
                     </div>

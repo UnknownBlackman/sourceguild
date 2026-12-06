@@ -5,6 +5,8 @@ import { Button } from './UIComponents';
 import api from '../services/api';
 import { useWallet } from '../contexts/WalletContext';
 import { Submission } from '../types';
+import { startGitHubLink } from '../services/github';
+import { DELIVERABLE_HINT, type BountyKind } from '../types';
 
 const MotionDiv = motion.div as any;
 
@@ -14,10 +16,13 @@ interface SubmitWorkModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  /** Set when the bounty's repo has the GitHub App installed: PRs must come from it and from your linked account. */
+  githubRepo?: string;
+  kind?: BountyKind;
 }
 
 const fieldCls =
-  'w-full bg-[#0e0e14] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
+  'w-full bg-[var(--surface)] border border-white/8 rounded-xl px-4 py-2.5 text-sm text-slate-200 ' +
   'placeholder-slate-600 outline-none transition-all ' +
   'focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/12 disabled:opacity-40';
 
@@ -28,7 +33,7 @@ const FieldLabel: React.FC<{ icon?: React.ReactNode; children: React.ReactNode }
 );
 
 export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
-  bountyId, bountyTitle, isOpen, onClose, onSuccess,
+  bountyId, bountyTitle, isOpen, onClose, onSuccess, githubRepo, kind = 'CODE',
 }) => {
   const { isAuthenticated, authenticate, user } = useWallet();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -46,13 +51,17 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
       const ok = await authenticate();
       if (!ok) { setError('Please authenticate your wallet to submit work'); return; }
     }
-    if (!formData.prUrl.trim()) { setError('Pull Request URL is required'); return; }
+    const link = formData.prUrl.trim();
+    if (!link) { setError(githubRepo ? 'Pull Request URL is required' : 'A link to your work is required'); return; }
+    if (!/^https:\/\//i.test(link)) { setError('The link must start with https://'); return; }
+    // PRs go in prUrl (verifiable on merge); anything else is a deliverable the creator reviews.
+    const isPr = /^https:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(link);
 
     try {
       setIsSubmitting(true);
       await api.submissions.create({
         bountyId,
-        prUrl: formData.prUrl.trim(),
+        ...(githubRepo || isPr ? { prUrl: link } : { deliverableUrl: link }),
         commitHash: formData.commitHash.trim() || undefined,
         description: formData.description.trim(),
       });
@@ -112,7 +121,7 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
         <MotionDiv
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
           className="absolute inset-0"
-          style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)' }}
+          style={{ background: 'rgb(var(--shadow-rgb) / 0.75)', backdropFilter: 'blur(8px)' }}
           onClick={onClose}
         />
 
@@ -124,18 +133,18 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           className="relative w-full max-w-lg rounded-2xl"
           style={{
-            background: '#0e0e14',
-            border: '1px solid rgba(255,255,255,0.1)',
-            boxShadow: '0 24px 80px -12px rgba(0,0,0,0.9)',
+            background: 'var(--surface)',
+            border: '1px solid rgb(var(--line-rgb) / 0.1)',
+            boxShadow: '0 24px 80px -12px rgb(var(--shadow-rgb) / 0.9)',
           }}
         >
           {/* Close button */}
           <button
             onClick={onClose}
             className="absolute top-4 right-4 p-1.5 rounded-lg transition-all"
-            style={{ color: '#606078', background: 'transparent' }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = '#f0f0f8'; (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.06)'; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = '#606078'; (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+            style={{ color: 'var(--ink-4)', background: 'transparent' }}
+            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = 'var(--ink-1)'; (e.currentTarget as HTMLElement).style.background = 'rgb(var(--line-rgb) / 0.06)'; }}
+            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = 'var(--ink-4)'; (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
           >
             <X className="w-4 h-4" />
           </button>
@@ -145,7 +154,7 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
             {success ? (
               <div className="text-center py-8">
                 <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-5"
-                  style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)' }}>
+                  style={{ background: 'rgb(var(--ok-rgb) / 0.1)', border: '1px solid rgb(var(--ok-rgb) / 0.2)' }}>
                   <CheckCircle2 className="w-7 h-7 text-emerald-400" />
                 </div>
                 <h3 className="t-section-title mb-2">Submission Successful!</h3>
@@ -158,18 +167,18 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
                 <h2 className="t-section-title mb-1.5">Withdraw Submission</h2>
                 <p className="t-body-sm mb-6">
                   You already have a pending submission for{' '}
-                  <span style={{ color: '#f0f0f8', fontWeight: 500 }}>{bountyTitle}</span>
+                  <span style={{ color: 'var(--ink-1)', fontWeight: 500 }}>{bountyTitle}</span>
                 </p>
 
                 <div className="rounded-xl p-4 mb-6"
-                  style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.18)' }}>
-                  <p className="t-label mb-2" style={{ color: '#f59e0b' }}>Current Submission</p>
-                  {userSubmission.prUrl && (
-                    <a href={userSubmission.prUrl} target="_blank" rel="noopener noreferrer"
+                  style={{ background: 'rgb(var(--warn-rgb) / 0.06)', border: '1px solid rgb(var(--warn-rgb) / 0.18)' }}>
+                  <p className="t-label mb-2" style={{ color: 'var(--warn)' }}>Current Submission</p>
+                  {(userSubmission.prUrl || userSubmission.deliverableUrl) && (
+                    <a href={userSubmission.prUrl || userSubmission.deliverableUrl!} target="_blank" rel="noopener noreferrer"
                       className="t-body-sm flex items-center gap-1.5 mb-2 hover:text-violet-300 transition-colors"
-                      style={{ color: '#7c3aed' }}>
+                      style={{ color: 'var(--accent)' }}>
                       <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span className="truncate">{userSubmission.prUrl}</span>
+                      <span className="truncate">{userSubmission.prUrl || userSubmission.deliverableUrl}</span>
                     </a>
                   )}
                   {userSubmission.description && (
@@ -179,7 +188,7 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
 
                 {error && (
                   <div className="mb-4 p-3 rounded-xl flex items-start gap-2"
-                    style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.18)' }}>
+                    style={{ background: 'rgb(var(--danger-rgb) / 0.08)', border: '1px solid rgb(var(--danger-rgb) / 0.18)' }}>
                     <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
                     <span className="t-body-sm text-red-400">{error}</span>
                   </div>
@@ -198,28 +207,45 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
                 <h2 className="t-section-title mb-1.5">Submit Work</h2>
                 <p className="t-body-sm mb-6">
                   Submit your completed work for{' '}
-                  <span style={{ color: '#f0f0f8', fontWeight: 500 }}>{bountyTitle}</span>
+                  <span style={{ color: 'var(--ink-1)', fontWeight: 500 }}>{bountyTitle}</span>
                 </p>
 
                 {error && (
                   <div className="mb-5 p-3 rounded-xl flex items-start gap-2"
-                    style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.18)' }}>
+                    style={{ background: 'rgb(var(--danger-rgb) / 0.08)', border: '1px solid rgb(var(--danger-rgb) / 0.18)' }}>
                     <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
                     <span className="t-body-sm text-red-400">{error}</span>
+                  </div>
+                )}
+
+                {githubRepo && !user.user?.githubLogin && (
+                  <div className="mb-5 p-3 rounded-xl flex items-start gap-3 flex-wrap"
+                    style={{ background: 'rgb(var(--accent-rgb) / 0.08)', border: '1px solid rgb(var(--accent-rgb) / 0.2)' }}>
+                    <span className="t-body-sm flex-1">
+                      This bounty pays automatically when your PR to {githubRepo} is merged. Link your GitHub account
+                      first so the merge can be verified as yours.
+                    </span>
+                    <Button size="sm" type="button" onClick={() => startGitHubLink()}>Connect GitHub</Button>
                   </div>
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <div>
                     <FieldLabel icon={<ExternalLink className="w-3.5 h-3.5" />}>
-                      Pull Request URL <span style={{ color: '#7c3aed' }}>*</span>
+                      {githubRepo ? 'Pull Request URL' : 'Link to your work'} <span style={{ color: 'var(--accent)' }}>*</span>
                     </FieldLabel>
                     <input type="url" name="prUrl" required
                       value={formData.prUrl} onChange={handleChange}
-                      placeholder="https://github.com/org/repo/pull/123"
+                      placeholder={githubRepo ? `https://github.com/${githubRepo}/pull/123` : DELIVERABLE_HINT[kind]}
                       className={fieldCls} disabled={isSubmitting} />
+                    {!githubRepo && kind !== 'CODE' && (
+                      <p className="t-meta mt-1.5">
+                        Make sure the bounty creator can open it (e.g. share the Figma file or doc with view access).
+                      </p>
+                    )}
                   </div>
 
+                  {(kind === 'CODE' || kind === 'DOCS') && (
                   <div>
                     <FieldLabel icon={<GitCommit className="w-3.5 h-3.5" />}>
                       Commit Hash <span className="t-meta ml-1" style={{ textTransform: 'none', letterSpacing: 0 }}>(optional)</span>
@@ -229,6 +255,7 @@ export const SubmitWorkModal: React.FC<SubmitWorkModalProps> = ({
                       placeholder="abc123def456…"
                       className={`${fieldCls} font-mono`} disabled={isSubmitting} />
                   </div>
+                  )}
 
                   <div>
                     <FieldLabel>Description / Notes</FieldLabel>

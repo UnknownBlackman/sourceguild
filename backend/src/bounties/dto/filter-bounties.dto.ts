@@ -1,7 +1,7 @@
 import { IsString, IsOptional, IsArray, IsEnum, IsBoolean, IsNumber, Min } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { BountyStatus, Difficulty } from '@prisma/client';
+import { BountyKind, BountyStatus, Difficulty } from '@prisma/client';
 
 export class FilterBountiesDto {
   @ApiPropertyOptional({ description: 'Filter by tags', type: [String] })
@@ -47,4 +47,10 @@ export class FilterBountiesDto {
   @Min(1)
   @Type(() => Number)
   limit?: number = 20;
+
+  @ApiPropertyOptional({ enum: BountyKind, isArray: true, description: 'Kinds of work, e.g. DESIGN,CONTENT' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',') : value))
+  @IsEnum(BountyKind, { each: true })
+  kind?: BountyKind[];
 }

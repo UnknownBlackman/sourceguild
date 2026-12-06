@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d0c0a" />
     <title>sourceguild — Web3 Open Source Bounty Platform</title>
     <meta name="description" content="The premium decentralized marketplace for open-source contributors. Find Web3 bounties, get paid on-chain." />
     <meta property="og:title" content="sourceguild — Web3 Bounty Platform" />
@@ -13,15 +14,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..800,0..100;1,9..144,300..800,0..100&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@400..700&display=swap"
       rel="stylesheet"
     />
 
     <style>
-      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      /* In a layer so Tailwind's utilities (p-4, mt-6, …) can override it; unlayered rules beat every layer. */
+      @layer base {
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      }
       body {
-        font-family: 'Inter', sans-serif;
-        background: #06060a;
+        background: #0d0c0a; /* matches --bg; avoids a flash before the stylesheet loads */
         min-height: 100vh;
       }
       #root { min-height: 100vh; }

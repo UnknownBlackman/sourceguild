@@ -45,7 +45,7 @@ export const FAQ: React.FC = () => {
       <div className="text-center mb-16">
         <div
           className="inline-flex items-center justify-center w-14 h-14 rounded-2xl mb-6"
-          style={{ background: 'rgba(124,58,237,0.1)', border: '1px solid rgba(124,58,237,0.2)' }}
+          style={{ background: 'rgb(var(--accent-rgb) / 0.1)', border: '1px solid rgb(var(--accent-rgb) / 0.2)' }}
         >
           <HelpCircle className="w-6 h-6 text-violet-400" />
         </div>
@@ -67,8 +67,8 @@ export const FAQ: React.FC = () => {
               transition={{ delay: index * 0.06, duration: 0.3 }}
               className="overflow-hidden rounded-xl transition-colors"
               style={{
-                background: '#0e0e14',
-                border: `1px solid ${isOpen ? 'rgba(124,58,237,0.25)' : 'rgba(255,255,255,0.07)'}`,
+                background: 'var(--surface)',
+                border: `1px solid ${isOpen ? 'rgb(var(--accent-rgb) / 0.25)' : 'rgb(var(--line-rgb) / 0.07)'}`,
               }}
             >
               {/* Question button */}
@@ -76,13 +76,13 @@ export const FAQ: React.FC = () => {
                 onClick={() => setOpenIndex(isOpen ? null : index)}
                 className="w-full px-6 py-5 flex items-center justify-between text-left focus:outline-none"
               >
-                <span className="t-card-title pr-4" style={{ color: isOpen ? '#f0f0f8' : '#b8b8cc' }}>
+                <span className="t-card-title pr-4" style={{ color: isOpen ? 'var(--ink-1)' : 'var(--ink-2)' }}>
                   {faq.question}
                 </span>
                 <ChevronDown
                   className="w-4 h-4 flex-shrink-0 transition-transform duration-300"
                   style={{
-                    color: isOpen ? '#7c3aed' : '#606078',
+                    color: isOpen ? 'var(--accent)' : 'var(--ink-4)',
                     transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
                   }}
                 />
@@ -95,7 +95,7 @@ export const FAQ: React.FC = () => {
               >
                 <div
                   className="px-6 pb-6"
-                  style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}
+                  style={{ borderTop: '1px solid rgb(var(--line-rgb) / 0.07)' }}
                 >
                   <p className="t-body pt-4">{faq.answer}</p>
                 </div>
@@ -112,7 +112,7 @@ export const FAQ: React.FC = () => {
           <a
             href="#"
             className="font-medium transition-colors hover:text-violet-300"
-            style={{ color: '#7c3aed' }}
+            style={{ color: 'var(--accent)' }}
           >
             Join our Discord
           </a>

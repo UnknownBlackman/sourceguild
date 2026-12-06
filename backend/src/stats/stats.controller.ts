@@ -8,6 +8,12 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 export class StatsController {
   constructor(private statsService: StatsService) {}
 
+  @Get('overview')
+  @ApiOperation({ summary: 'Public platform totals: projects, verified contributions, contributors' })
+  async getOverview() {
+    return this.statsService.getOverview();
+  }
+
   @Get('dashboard')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

@@ -59,7 +59,7 @@ const GateScreen: React.FC<{
   <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
     <div
       className="w-16 h-16 rounded-2xl flex items-center justify-center mb-6"
-      style={{ background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.18)' }}
+      style={{ background: 'rgb(var(--accent-rgb) / 0.08)', border: '1px solid rgb(var(--accent-rgb) / 0.18)' }}
     >
       {icon}
     </div>
@@ -250,7 +250,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
             {/* Avatar */}
             <div
               className="w-14 h-14 rounded-2xl overflow-hidden flex-shrink-0 flex items-center justify-center"
-              style={{ background: '#1a1a24', border: '1px solid rgba(255,255,255,0.08)' }}
+              style={{ background: 'var(--surface-3)', border: '1px solid rgb(var(--line-rgb) / 0.08)' }}
             >
               {profile.avatar ? (
                 <img
@@ -281,13 +281,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
             <button
               onClick={onChangeViewToProfile}
               className="flex-shrink-0 p-2 rounded-lg transition-all duration-150 text-slate-500 hover:text-white"
-              style={{ border: '1px solid rgba(255,255,255,0.08)', background: 'transparent' }}
+              style={{ border: '1px solid rgb(var(--line-rgb) / 0.08)', background: 'transparent' }}
               onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255,255,255,0.16)';
-                (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)';
+                (e.currentTarget as HTMLElement).style.borderColor = 'rgb(var(--line-rgb) / 0.16)';
+                (e.currentTarget as HTMLElement).style.background = 'rgb(var(--line-rgb) / 0.04)';
               }}
               onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255,255,255,0.08)';
+                (e.currentTarget as HTMLElement).style.borderColor = 'rgb(var(--line-rgb) / 0.08)';
                 (e.currentTarget as HTMLElement).style.background = 'transparent';
               }}
               title="Edit profile"
@@ -310,8 +310,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
         <MotionDiv variants={fadeUp}>
           <StatCard
             icon={<CheckCircle2 className="w-4.5 h-4.5" />}
-            iconColor="#10b981"
-            iconBg="rgba(16,185,129,0.1)"
+            iconColor="var(--ok)"
+            iconBg="rgb(var(--ok-rgb) / 0.1)"
             label="Total Earnings"
             value={formattedEarnings}
             sub={`${dashboardData?.completedBounties || 0} bounties completed`}
@@ -320,8 +320,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
         <MotionDiv variants={fadeUp}>
           <StatCard
             icon={<Clock className="w-4.5 h-4.5" />}
-            iconColor="#7c3aed"
-            iconBg="rgba(124,58,237,0.1)"
+            iconColor="var(--accent)"
+            iconBg="rgb(var(--accent-rgb) / 0.1)"
             label="Active Bounties"
             value={dashboardData?.activeBounties || 0}
             sub={`${dashboardData?.inReviewCount || 0} in review`}
@@ -330,12 +330,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
         <MotionDiv variants={fadeUp}>
           <StatCard
             icon={<Star className="w-4.5 h-4.5" />}
-            iconColor="#4f46e5"
-            iconBg="rgba(79,70,229,0.1)"
+            iconColor="var(--accent-lo)"
+            iconBg="rgb(var(--accent-rgb) / 0.1)"
             label="Reputation Score"
             value={dashboardData?.reputationScore || 0}
             sub={`Level ${dashboardData?.reputationLevel || 1}`}
-            subColor="#7c3aed"
+            subColor="var(--accent)"
           />
         </MotionDiv>
       </MotionDiv>
@@ -358,32 +358,32 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
             {earningsHistory.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={earningsHistory} barCategoryGap="35%">
-                  <CartesianGrid strokeDasharray="2 4" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                  <CartesianGrid strokeDasharray="2 4" stroke="rgb(var(--line-rgb) / 0.05)" vertical={false} />
                   <XAxis
                     dataKey="name"
-                    stroke="#606078"
+                    stroke="var(--ink-4)"
                     fontSize={11}
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fill: '#606078', fontFamily: 'Inter' }}
+                    tick={{ fill: 'var(--ink-4)', fontFamily: 'Inter' }}
                   />
                   <YAxis
-                    stroke="#606078"
+                    stroke="var(--ink-4)"
                     fontSize={11}
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(v) => `$${v}`}
-                    tick={{ fill: '#606078', fontFamily: 'Inter' }}
+                    tick={{ fill: 'var(--ink-4)', fontFamily: 'Inter' }}
                   />
                   <Tooltip
-                    cursor={{ fill: 'rgba(124,58,237,0.06)', radius: 6 }}
+                    cursor={{ fill: 'rgb(var(--accent-rgb) / 0.06)', radius: 6 }}
                     contentStyle={{
-                      backgroundColor: '#13131a',
-                      borderColor: 'rgba(255,255,255,0.1)',
+                      backgroundColor: 'var(--surface-2)',
+                      borderColor: 'rgb(var(--line-rgb) / 0.1)',
                       borderRadius: 10,
-                      color: '#f0f0f8',
+                      color: 'var(--ink-1)',
                       fontSize: 12,
-                      boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+                      boxShadow: '0 8px 32px rgb(var(--shadow-rgb) / 0.5)',
                     }}
                     formatter={(value) =>
                       value ? [`$${Number(value).toLocaleString()}`, 'Earnings'] : ['$0', 'Earnings']
@@ -397,8 +397,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
                   />
                   <defs>
                     <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#8b5cf6" />
-                      <stop offset="100%" stopColor="#4f46e5" />
+                      <stop offset="0%" stopColor="var(--accent)" />
+                      <stop offset="100%" stopColor="var(--accent-lo)" />
                     </linearGradient>
                   </defs>
                 </BarChart>
@@ -419,7 +419,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
             {activeBounties.length > 0 && (
               <span
                 className="t-meta px-2 py-0.5 rounded-full"
-                style={{ background: 'rgba(124,58,237,0.1)', color: '#a78bfa' }}
+                style={{ background: 'rgb(var(--accent-rgb) / 0.1)', color: 'var(--accent-hi)' }}
               >
                 {activeBounties.length}
               </span>
@@ -433,14 +433,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
                   key={bounty.id}
                   className="rounded-xl p-4 cursor-pointer transition-all duration-150"
                   style={{
-                    background: '#13131a',
-                    border: '1px solid rgba(255,255,255,0.07)',
+                    background: 'var(--surface-2)',
+                    border: '1px solid rgb(var(--line-rgb) / 0.07)',
                   }}
                   onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255,255,255,0.12)';
+                    (e.currentTarget as HTMLElement).style.borderColor = 'rgb(var(--line-rgb) / 0.12)';
                   }}
                   onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255,255,255,0.07)';
+                    (e.currentTarget as HTMLElement).style.borderColor = 'rgb(var(--line-rgb) / 0.07)';
                   }}
                 >
                   <div className="flex items-start justify-between mb-2">
@@ -468,7 +468,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onChangeViewToProfile }) =
             )}
           </div>
 
-          <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+          <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgb(var(--line-rgb) / 0.07)' }}>
             <Button variant="ghost" className="w-full text-sm">
               View All History
             </Button>

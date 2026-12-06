@@ -9,8 +9,14 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true, // GitHub webhook signatures are computed over the exact bytes sent
+  });
   const configService = app.get(ConfigService);
+
+  // Behind a proxy or load balancer, set TRUST_PROXY (e.g. 1) so rate limits see the client's IP.
+  const trustProxy = configService.get<string>('TRUST_PROXY');
+  if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 
   // Security headers
   app.use(helmet({ crossOriginResourcePolicy: false }));
@@ -55,6 +61,13 @@ async function bootstrap() {
     .addTag('submissions', 'Work submissions')
     .addTag('organizations', 'DAO/Organization management')
     .addTag('reputation', 'User reputation and leaderboards')
+    .addTag('xp', 'XP ledger')
+    .addTag('projects', 'Listed open-source projects')
+    .addTag('contributions', 'Verified contributions')
+    .addTag('leaderboard', 'Contributor rankings')
+    .addTag('passport', 'Public contributor records and badges')
+    .addTag('proofs', 'On-chain proofs of contributions')
+    .addTag('admin', 'Platform administration')
     .addTag('payments', 'Payment history and receipts')
     .build();
   const document = SwaggerModule.createDocument(app, config);

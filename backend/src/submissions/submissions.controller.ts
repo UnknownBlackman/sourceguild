@@ -4,6 +4,7 @@ import { SubmissionsService } from './submissions.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CreateSubmissionDto } from './dto/create-submission.dto';
 import { RejectSubmissionDto } from './dto/reject-submission.dto';
+import { ApproveSubmissionDto } from './dto/approve-submission.dto';
 
 @ApiTags('submissions')
 @Controller('submissions')
@@ -33,17 +34,17 @@ export class SubmissionsController {
   @Post(':id/approve')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Approve a submission' })
-  async approve(@Param('id') id: string) {
-    return this.submissionsService.approve(id);
+  @ApiOperation({ summary: 'Approve a submission (bounty creator only)' })
+  async approve(@Param('id') id: string, @Body() dto: ApproveSubmissionDto, @Request() req: any) {
+    return this.submissionsService.approve(id, req.user.sub, dto.releaseTxHash);
   }
 
   @Post(':id/reject')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Reject a submission' })
-  async reject(@Param('id') id: string, @Body() dto: RejectSubmissionDto) {
-    return this.submissionsService.reject(id, dto.reason);
+  @ApiOperation({ summary: 'Reject a submission (bounty creator only)' })
+  async reject(@Param('id') id: string, @Body() dto: RejectSubmissionDto, @Request() req: any) {
+    return this.submissionsService.reject(id, req.user.sub, dto.reason);
   }
 
   @Post(':id/withdraw')
